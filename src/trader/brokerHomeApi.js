@@ -34,9 +34,30 @@ export const addToPending = (token, items) => call('broker_web_add_pending', { p
 
 /** Makes the bill. mode = 'CASH' | 'RTGS' | 'UPI' | 'CHEQUE 123 (SBI)' | 'OTHER: NEFT'. billTokenId = the bill is in the name of this
  *  token's farmer (tokens of different farmers can be in one bill); null = first token.
+ *  The deduction is the crop's fixed Utrai (the server works it out). advance = ₹ (0 = none).
  *  Returns { ok, bill, broker, mandi, lines } */
-export const makeFarmerBill = (token, items, mode, billTokenId = null) =>
-  call('broker_web_make_farmer_bill', { p_token: token, p_items: items, p_payment_mode: mode, p_bill_token: billTokenId })
+export const makeFarmerBill = (token, items, mode, billTokenId = null, advance = 0) =>
+  call('broker_web_make_farmer_bill', {
+    p_token: token,
+    p_items: items,
+    p_payment_mode: mode,
+    p_bill_token: billTokenId,
+    p_advance: Number(advance) || 0,
+  })
+
+/** Same as makeFarmerBill but saves NOTHING: returns the bill's print data marked PREVIEW
+ *  (the server makes it in a test run and undoes it) — shown before "Confirm", like the app */
+export const previewFarmerBill = (token, items, mode, billTokenId = null, advance = 0) =>
+  call('broker_web_farmer_bill_preview', {
+    p_token: token,
+    p_items: items,
+    p_payment_mode: mode,
+    p_bill_token: billTokenId,
+    p_advance: Number(advance) || 0,
+  })
+
+/** { ok, advance_on } — is the mandi's Advance switch on for farmer bills? */
+export const fetchBillSettings = (token) => call('broker_web_bill_settings', { p_token: token })
 
 /** Tokens of a date that are ready for a farmer bill (weighed, no bill, not in Pending) */
 export const fetchReadyTokens = (token, date) => call('broker_web_ready_tokens', { p_token: token, p_date: date }).then((d) => d || [])

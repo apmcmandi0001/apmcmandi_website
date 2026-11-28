@@ -4,9 +4,12 @@
 // data = result of broker_web_make_farmer_bill / broker_web_farmer_bill_print
 // data.texts = the mandi's changed words (table bill_text); missing → original
 // Advance saved on the bill is taken off: Net = round(Amount − Advance), like the app
+// The mandi's own design (data.design, Admin → 🎨 Design) is used when saved — same as the app.
+// Bill date = the tokens' entry date (same as the app).
 // =============================================================================
 
 import { mergeBillTexts } from './billTexts'
+import { isDesign, designPages, designStyle } from './billDesign'
 
 const ROWS_PER_PAGE = 13
 
@@ -158,7 +161,7 @@ const STYLE = `
     @media print { body { background: #fff; } .pg { margin: 0; } .bar { display: none; } }
   `
 
-/** html of all pages of ONE bill */
+/** html of all pages of ONE bill (the mandi's design when saved, else the standard bill) */
 export function farmerBillPages(data) {
   const lines = data?.lines || []
   const b = data?.bill || {}
@@ -188,7 +191,7 @@ export function farmerBillPages(data) {
     pattiNo: b.bill_code || pattiNo(firm, b.bill_no),
     farmer: String(b.farmer_name || '').toUpperCase(),
     village: String(lines.find((l) => l.village)?.village || '-').toUpperCase(),
-    date: dmy(b.bill_date),
+    date: dmy(lines.find((l) => l.token_date)?.token_date || b.bill_date),   // bill date = token (entry) date, like the app
     mode: String(b.payment_mode || 'CASH').toUpperCase(),
     receivedLine: receivedLine(b.payment_mode, t.received),
     utrai,
@@ -206,6 +209,8 @@ export function farmerBillPages(data) {
     totalQtl: sum('total_weight_quintal'),
   }
 
+  if (isDesign(data?.design)) return designPages(data.design, designValues(d, t, firm), designLines(lines), t.continued || 'पुढे चालू ...')
+
   const pages = []
   for (let i = 0; i < lines.length; i += ROWS_PER_PAGE) pages.push(lines.slice(i, i + ROWS_PER_PAGE))
   if (!pages.length) pages.push([])
@@ -213,12 +218,61 @@ export function farmerBillPages(data) {
   return `${pages.map((p, i) => page(d, t, p, i === pages.length - 1, i + 1, pages.length)).join('')}`
 }
 
+// ---------------------------------------------------------- values for the design (same names as the app)
+const advanceOn = (t) => String(t?.showAdvance || '').trim().toLowerCase() === 'on'
+
+function designValues(d, t, firm) {
+  const showAdvance = advanceOn(t) || d.advance > 0
+  const hasRound = Math.abs(d.roundOff) >= 0.005
+  return {
+    mandi_line1: d.line1,
+    mandi_line2: d.line2,
+    mandi_address: d.address,
+    broker_line: d.brokerLine,
+    broker_firm: firm,
+    patti_no: d.pattiNo,
+    bill_date: d.date,
+    farmer_name: d.farmer,
+    village: d.village,
+    payment_mode: d.mode,
+    received_line: d.receivedLine,
+    total_bags: String(d.totalBags),
+    total_loose: d.totalLoose > 0 ? kg(d.totalLoose) : '',
+    total_qtl: d.totalQtl.toFixed(2),
+    gross: m2(d.gross),
+    utrai: m2(d.utrai),
+    mapai: d.mapai > 0.009 ? m2(d.mapai) : '',
+    hamali: d.hamali > 0.009 ? m2(d.hamali) : '',
+    expenses: m2(d.expenses),
+    amount: m2(d.amount),
+    advance_label: showAdvance ? t.rAdvance || '' : '',
+    advance: showAdvance ? (d.advance > 0 ? '-' + m2(d.advance) : m2(0)) : '',
+    round_off_label: hasRound ? t.rRound || '' : '',
+    round_off: hasRound ? signed2(d.roundOff) : '',
+    net_payable: m2(d.netPay),
+  }
+}
+
+const designLines = (lines) =>
+  lines.map((r) => ({
+    commodity: String(r.commodity_name || '-').toUpperCase(),
+    buyer: String(r.buyer_name || '-').toUpperCase(),
+    bags: String(n(r.number_of_bags)),
+    loose_kg: n(r.chungad_weight_kg) > 0 ? kg(r.chungad_weight_kg) : '',
+    bag_kg: n(r.bag_weight_kg) > 0 ? kg(r.bag_weight_kg) : '',
+    weight_qtl: n(r.total_weight_quintal).toFixed(2),
+    rate: n(r.rate_per_quintal) === Math.round(n(r.rate_per_quintal)) ? String(Math.round(n(r.rate_per_quintal))) : m2(r.rate_per_quintal),
+    gross: m2(r.gross_amount),
+    token_no: '',
+  }))
+
 /** Whole html page for many bills. print = add the Print bar and open the print box. */
 export function farmerBillsHtml(list, title = 'Bills', print = true) {
+  const design = list.find((d) => isDesign(d?.design))?.design
   return `<!doctype html><html><head><meta charset="utf-8">
   <title>${esc(title)}</title>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;700&display=swap" rel="stylesheet">
-  <style>${STYLE}</style></head><body>
+  <style>${STYLE}${design ? designStyle(design) : ''}</style></head><body>
   ${print ? '<div class="bar"><button onclick="window.print()">Print / Save PDF</button></div>' : ''}
   ${list.map((d) => farmerBillPages(d)).join('')}
   ${print ? '<script>document.fonts && document.fonts.ready.then(function(){ setTimeout(function(){ window.print() }, 300) })</script>' : ''}

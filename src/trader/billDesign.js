@@ -1,0 +1,110 @@
+// =============================================================================
+// Bill designs on the website — same drawing rules as the app (bill_design.dart):
+//   the mandi's design (Admin → 🎨 Design Bill Format, table bill_format):
+//   paper w × h (mm) · items: text / field / line / vline / box (mm, size in pt)
+//   rows { y, h, count } · columns (one cell per bill line, repeated per row)
+//   "last" items / columns only on the last page · 'page_note' = "पुढे चालू ... (1/2)"
+//   No design → the standard bill (farmerBillPrint / buyerBillPrint) prints.
+// Every text sits in its box (x … x + w, top at y), cut off at the box edges.
+// =============================================================================
+
+const n = (v) => Number(v) || 0
+export const esc = (v) =>
+  String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch])
+const PT_MM = 25.4 / 72
+
+/** paper size of a design in mm (same defaults as the app) */
+export const designPaper = (layout, dw = 148, dh = 210) => ({ w: n(layout?.w) > 0 ? n(layout.w) : dw, h: n(layout?.h) > 0 ? n(layout.h) : dh })
+
+/** is this a usable design? */
+export const isDesign = (layout) => !!layout && Array.isArray(layout.items)
+
+/** one text in its box: x..x+w, top at y */
+export function text(it, s, y) {
+  if (s === '' || s == null) return ''
+  const x = n(it.x)
+  const w = n(it.w) > 0 ? n(it.w) : 30
+  const size = n(it.size) > 0 ? n(it.size) : 9
+  const align = it.align === 'center' ? 'center' : it.align === 'right' ? 'right' : 'left'
+  const sizeMm = size * PT_MM
+  // like the app: a text wider than its box keeps its alignment and is cut at the box edges
+  const justify = align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'flex-start'
+  return `<div style="position:absolute;left:${x}mm;top:${y - sizeMm}mm;width:${w}mm;padding-top:${sizeMm}mm;overflow:hidden;display:flex;justify-content:${justify};font-size:${size}pt;line-height:1.2;font-weight:${it.bold === true ? 700 : 400}"><span style="white-space:nowrap;flex:none">${esc(s)}</span></div>`
+}
+
+/** all pages of ONE bill drawn from the design → html. values = \field, lines = \column per bill line */
+export function designPages(layout, values, lines, continued) {
+  const { w, h } = designPaper(layout)
+  const rows = layout.rows && typeof layout.rows === 'object' ? layout.rows : null
+  const per = Math.max(1, Math.round(n(rows?.count)))
+  const pages = []
+  for (let i = 0; i < lines.length; i += per) pages.push(lines.slice(i, i + per))
+  if (!pages.length) pages.push([])
+
+  return pages
+    .map((pl, p) => {
+      const last = p === pages.length - 1
+      const v = { ...values, page_note: last ? '' : `${continued} (${p + 1}/${pages.length})` }
+      let out = ''
+      for (const it of layout.items || []) {
+        if (!it || typeof it !== 'object') continue
+        if (it.last === true && !last) continue
+        const x = n(it.x)
+        const y = n(it.y)
+        const th = Math.max(0.1, n(it.thick) > 0 ? n(it.thick) : 0.3)
+        if (it.kind === 'line') out += `<div style="position:absolute;left:${x}mm;top:${y - th / 2}mm;width:${n(it.w)}mm;height:${th}mm;background:#000"></div>`
+        else if (it.kind === 'vline') out += `<div style="position:absolute;left:${x - th / 2}mm;top:${y}mm;width:${th}mm;height:${n(it.h)}mm;background:#000"></div>`
+        else if (it.kind === 'box')
+          out += `<div style="position:absolute;left:${x}mm;top:${y}mm;width:${n(it.w)}mm;height:${n(it.h)}mm;border:${th}mm solid #000;box-sizing:border-box"></div>`
+        else if (it.kind === 'field') out += text(it, v[it.field] ?? '', y)
+        else if (it.kind === 'text') out += text(it, String(it.text ?? ''), y)
+      }
+      if (rows && Array.isArray(layout.columns)) {
+        const y0 = n(rows.y)
+        const rh = n(rows.h)
+        pl.forEach((line, r) => {
+          for (const col of layout.columns) {
+            if (!col || typeof col !== 'object') continue
+            if (col.last === true && !last) continue
+            out += text(col, line[col.field] ?? '', y0 + r * rh)
+          }
+        })
+      }
+      return `<section class="dpg" style="width:${w}mm;height:${h}mm">${out}</section>`
+    })
+    .join('')
+}
+
+/** css for pages drawn from a design (paper = the design's size, no margins) */
+export const designStyle = (layout, dw = 148, dh = 210) => {
+  const { w, h } = designPaper(layout, dw, dh)
+  return `
+    @page { size: ${w}mm ${h}mm; margin: 0; }
+    .dpg { position: relative; overflow: hidden; background: #fff; margin: 0 auto 8mm; page-break-after: always;
+           font-family: 'Noto Sans Devanagari', system-ui, sans-serif; color: #000; }
+    .dpg:last-child { page-break-after: auto; }
+    @media print { .dpg { margin: 0; } }
+  `
+}
+
+/** thin black line (x … x + len at height y) */
+export const hLine = (x, y, len, th) =>
+  `<div style="position:absolute;left:${x}mm;top:${y - th / 2}mm;width:${len}mm;height:${th}mm;background:#000"></div>`
+
+/** the fixed items of a design (lines, boxes, texts, \\field) with these values */
+export function designItems(layout, values) {
+  let out = ''
+  for (const it of layout.items || []) {
+    if (!it || typeof it !== 'object') continue
+    const x = n(it.x)
+    const y = n(it.y)
+    const th = Math.max(0.1, n(it.thick) > 0 ? n(it.thick) : 0.3)
+    if (it.kind === 'line') out += hLine(x, y, n(it.w), th)
+    else if (it.kind === 'vline') out += `<div style="position:absolute;left:${x - th / 2}mm;top:${y}mm;width:${th}mm;height:${n(it.h)}mm;background:#000"></div>`
+    else if (it.kind === 'box')
+      out += `<div style="position:absolute;left:${x}mm;top:${y}mm;width:${n(it.w)}mm;height:${n(it.h)}mm;border:${th}mm solid #000;box-sizing:border-box"></div>`
+    else if (it.kind === 'field') out += text(it, values[it.field] ?? '', y)
+    else if (it.kind === 'text') out += text(it, String(it.text ?? ''), y)
+  }
+  return out
+}

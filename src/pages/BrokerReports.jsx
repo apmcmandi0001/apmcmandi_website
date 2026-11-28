@@ -215,7 +215,7 @@ function SellerRegister({ T, acc, onBack, onExpired }) {
           </div>
 
           <div className="fb-actions pb-one" style={{ margin: '12px 0' }}>
-            <button type="button" className="bp-btn" onClick={() => printSellerRegister({ firm: data.firm, from, to, rows }) || alert(T.popup)}>
+            <button type="button" className="bp-btn" onClick={() => printSellerRegister({ firm: data.firm, from, to, rows, design: data.design }) || alert(T.popup)}>
               🖨 {T.pdf}
             </button>
           </div>

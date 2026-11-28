@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { inr, prettyDate } from '../data'
-import { fetchBillToken, fetchReadyTokens, addToPending, makeFarmerBill } from '../trader/brokerHomeApi'
-import { printFarmerBill } from '../trader/farmerBillPrint'
+import { fetchBillToken, fetchReadyTokens, addToPending, makeFarmerBill, fetchBillSettings, previewFarmerBill } from '../trader/brokerHomeApi'
+import { UtraiLine, AdvanceModal, ConfirmModal, lineUtrai, missingCrops, roundRupees } from './BillSteps'
+import { printFarmerBill, farmerBillsHtml } from '../trader/farmerBillPrint'
 import './FarmerBill.css'
 import './BrokerExtra.css'
 
 // =============================================================================
 // Farmer bill (website) — same as the app's "Bill for Farmer":
 //   pick date → list of that date's tokens ready for a bill (search, tick)
-//   → one deduction per token (Utrai / Mapai / Hamali, ₹ per quintal)
+//   → Utrai is cut automatically at the crop's FIXED rate (Commodities) — nothing to type
 //   → tokens of different farmers may go in one bill: pick whose name it is in
-//   → Add to Pending  or  Generate Bill (CASH / RTGS / CHEQUE / UPI / OTHER) → print
+//   → one bill = tokens of ONE date only
+//   → Add to Pending  or  Generate Bill: Advance (if the mandi's switch is ON) →
+//     payment mode → check & Confirm (nothing saved before) → print
 // =============================================================================
 
 const TEXT = {
@@ -40,11 +43,11 @@ const TEXT = {
     net: 'Net payable',
     remove: 'Remove',
     grandGross: 'Grand gross',
-    grandDed: 'Utrai + Mapai + Hamali',
+    grandDed: 'Utrai',
     grandNet: 'Grand net payable',
     toPending: 'Add to Pending',
     generate: 'Generate Bill',
-    pendingNote: 'Deduction is saved with Pending — not asked again',
+    pendingNote: 'Utrai is taken automatically at the mandi\'s fixed rate',
     payTitle: 'Payment mode',
     payNote: 'This is printed on the bill',
     cash: 'Cash',
@@ -76,6 +79,9 @@ const TEXT = {
       no_auction: 'Auction pending for this token',
       no_weight: 'Weighing pending for this token',
       no_charge: 'Enter Utrai, Mapai or Hamali for every token',
+      no_utrai: 'Utrai rate not set for {c} — ask the Mandi Admin to set it in Commodities',
+      two_dates: 'One bill = tokens of ONE date only. Remove the other date\'s tokens and make a separate bill.',
+      bad_advance: 'Advance cannot be more than the bill amount',
       duplicate: 'A token was added twice',
       no_mode: 'Choose how the farmer is paid',
       no_note: 'Write how it is paid',
@@ -110,11 +116,11 @@ const TEXT = {
     net: 'देय रकम',
     remove: 'हटाएं',
     grandGross: 'कुल रकम',
-    grandDed: 'उतराई + मापाई + हमाली',
+    grandDed: 'उतराई',
     grandNet: 'कुल देय रकम',
     toPending: 'पेंडिंग में डालें',
     generate: 'बिल बनाएं',
-    pendingNote: 'पेंडिंग में डालने पर कटौती सेव होगी, दोबारा नहीं पूछेगा',
+    pendingNote: 'उतराई मंडी की तय दर से अपने आप कटेगी',
     payTitle: 'भुगतान कैसे?',
     payNote: 'यह बिल पर छपेगा',
     cash: 'नगद',
@@ -146,6 +152,9 @@ const TEXT = {
       no_auction: 'लिलाव अभी बाकी है',
       no_weight: 'तोलाई अभी बाकी है',
       no_charge: 'हर टोकन के लिए उतराई / मापाई / हमाली में से एक डालें',
+      no_utrai: 'उतराई दर तय नहीं: {c} — मंडी एडमिन से Commodities में दर डलवाएं',
+      two_dates: 'एक बिल में एक ही तारीख के टोकन। दूसरी तारीख के टोकन हटाकर अलग बिल बनाएं।',
+      bad_advance: 'ॲडव्हांस बिल की रकम से ज़्यादा नहीं',
       duplicate: 'एक टोकन दो बार जोड़ा गया',
       no_mode: 'भुगतान का तरीका चुनें',
       no_note: 'भुगतान कैसे हुआ, लिखें',
@@ -180,11 +189,11 @@ const TEXT = {
     net: 'देय रक्कम',
     remove: 'काढा',
     grandGross: 'एकूण रक्कम',
-    grandDed: 'उतराई + मापाई + हमाली',
+    grandDed: 'उतराई',
     grandNet: 'एकूण देय रक्कम',
     toPending: 'पेंडिंगमध्ये टाका',
     generate: 'बिल बनवा',
-    pendingNote: 'पेंडिंगमध्ये टाकल्यावर कपात सेव्ह होईल, पुन्हा विचारणार नाही',
+    pendingNote: 'उतराई मंडीच्या ठरलेल्या दराने आपोआप कापली जाईल',
     payTitle: 'पेमेंट कसे?',
     payNote: 'हे बिलावर छापले जाईल',
     cash: 'रोख',
@@ -216,6 +225,9 @@ const TEXT = {
       no_auction: 'लिलाव अजून बाकी आहे',
       no_weight: 'तोलाई अजून बाकी आहे',
       no_charge: 'प्रत्येक टोकनसाठी उतराई / मापाई / हमाली पैकी एक टाका',
+      no_utrai: 'उतराई दर ठरलेला नाही: {c} — मंडी ॲडमिनकडून Commodities मध्ये दर टाकून घ्या',
+      two_dates: 'एका बिलात एकाच तारखेचे टोकन. दुसऱ्या तारखेचे टोकन काढून वेगळे बिल बनवा.',
+      bad_advance: 'ॲडव्हांस बिलाच्या रकमेपेक्षा जास्त नको',
       duplicate: 'एक टोकन दोनदा जोडला',
       no_mode: 'पेमेंट पद्धत निवडा',
       no_note: 'पेमेंट कसे झाले ते लिहा',
@@ -226,7 +238,6 @@ const TEXT = {
   },
 }
 
-const CHARGES = ['utrai', 'mapai', 'hamali']
 const num = (v) => Number(v) || 0
 const qtl = (v) => num(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })
 const ymd = (d) => {
@@ -237,14 +248,10 @@ const farmerKey = (name, phone) =>
   `${String(name || '').trim().toLowerCase().replace(/\s+/g, ' ')}|${String(phone || '').replace(/\s+/g, '')}`
 const lineKey = (l) => farmerKey(l.farmer_name, l.farmer_phone_number)
 
-/** one line = token from the server + chosen deduction */
-const lineCharge = (l) => {
-  const type = CHARGES.find((c) => String(l.rates[c] || '').trim() !== '') || null
-  const rate = type ? num(l.rates[type]) : 0
-  return { type, rate, amount: rate * num(l.total_weight_quintal) }
-}
+/** one line = token from the server; its deduction is the crop's fixed Utrai */
+const lineCharge = (l) => lineUtrai(l)
 const lineGross = (l) => num(l.total_weight_quintal) * num(l.rate_per_quintal)
-const newLine = (r) => ({ ...r, rates: { utrai: '', mapai: '', hamali: '' } })
+const newLine = (r) => ({ ...r })
 
 export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, preselectTokenId }) {
   const T = TEXT[lang] || TEXT.en
@@ -265,10 +272,21 @@ export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, 
   const [otherNote, setOtherNote] = useState('')
   const [modeErr, setModeErr] = useState('')
   const [done, setDone] = useState(null) // print data of the bill just made
+  const [advanceOn, setAdvanceOn] = useState(false) // mandi's Advance switch
+  const [askAdv, setAskAdv] = useState(false)
+  const [advance, setAdvance] = useState(0)
+  const [confirmMode, setConfirmMode] = useState('') // payment mode waiting for "Confirm"
+  const [paper, setPaper] = useState('') // the bill paper (PREVIEW) shown before "Confirm"
+
+  useEffect(() => {
+    fetchBillSettings(acc.token)
+      .then((d) => setAdvanceOn(!!d?.advance_on))
+      .catch(() => {})
+  }, [acc.token])
   const preselected = useRef(false)
 
   const errText = (r) => {
-    const base = T.errors[r?.error] || T.errors.server
+    const base = (T.errors[r?.error] || T.errors.server).replace('{c}', r?.crop || '-')
     return r?.token_number ? `${T.tokenWord} #${r.token_number}: ${base}` : base
   }
   const fail = (e) => {
@@ -350,22 +368,19 @@ export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, 
     }
   }
 
-  function setRate(id, type, value) {
-    const v = value.replace(/[^\d.]/g, '').replace(/^(\d*\.?\d{0,2}).*$/, '$1')
-    setLines((ls) => ls.map((l) => (l.token_id === id ? { ...l, rates: { ...l.rates, [type]: v } } : l)))
+  // the server always uses the crop's fixed Utrai; this is only sent for clarity
+  const items = () => lines.map((l) => ({ token_id: l.token_id, charge_type: 'utrai', charge_rate: lineCharge(l).rate }))
+  /** every crop has a Utrai rate? (else shows which ones are missing) */
+  const allCharged = () => {
+    const miss = missingCrops(lines)
+    if (miss.length) setErr(T.errors.no_utrai.replace('{c}', miss.join(', ')))
+    return miss.length === 0
   }
-
-  const items = () =>
-    lines.map((l) => {
-      const c = lineCharge(l)
-      return { token_id: l.token_id, charge_type: c.type, charge_rate: c.rate }
-    })
-  const allCharged = () => lines.every((l) => lineCharge(l).rate > 0)
 
   async function toPending() {
     setErr('')
     setOk('')
-    if (!allCharged()) return setErr(T.errors.no_charge)
+    if (!allCharged()) return
     setBusy('pending')
     try {
       const r = await addToPending(acc.token, items())
@@ -384,7 +399,11 @@ export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, 
   function startBill() {
     setErr('')
     setOk('')
-    if (!allCharged()) return setErr(T.errors.no_charge)
+    if (!allCharged()) return
+    // one bill = tokens of ONE date only (same as the app)
+    if (new Set(lines.map((l) => String(l.token_date).slice(0, 10))).size > 1) return setErr(T.errors.two_dates)
+    setAdvance(0)
+    if (advanceOn) return setAskAdv(true)
     setModeStep('')
     setModeErr('')
     setChequeNo('')
@@ -405,17 +424,36 @@ export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, 
     return makeBill(`OTHER: ${note}`.slice(0, 80))
   }
 
+  /** payment mode chosen → show the bill paper first (PREVIEW, nothing saved yet) — like the app */
   async function makeBill(mode) {
     setAskMode(false)
     setBusy('bill')
     try {
-      const r = await makeFarmerBill(acc.token, items(), mode, chosen?.tokenId || null)
+      const pv = await previewFarmerBill(acc.token, items(), mode, chosen?.tokenId || null, advance)
+      if (!pv?.ok) return setErr(errText(pv))
+      setPaper(farmerBillsHtml([pv], 'PREVIEW', false))
+      setConfirmMode(mode)
+    } catch (ex) {
+      fail(ex)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  /** "Confirm" pressed → save the bill */
+  async function saveBill(mode) {
+    setBusy('bill')
+    try {
+      const r = await makeFarmerBill(acc.token, items(), mode, chosen?.tokenId || null, advance)
+      setConfirmMode('')
       if (!r?.ok) return setErr(errText(r))
       setDone(r)
+      setAdvance(0)
       setLines([])
       setBillKey(null)
       setReadyReload((n) => n + 1)
     } catch (ex) {
+      setConfirmMode('')
       fail(ex)
     } finally {
       setBusy('')
@@ -425,10 +463,11 @@ export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, 
   const gGross = lines.reduce((s, l) => s + lineGross(l), 0)
   const gDed = lines.reduce((s, l) => s + lineCharge(l).amount, 0)
   const gNet = gGross - gDed
+  const netAfter = roundRupees(gNet - advance)
 
   // ---------------------------------------------------------------- bill made
   if (done) {
-    const net = (done.lines || []).reduce((s, l) => s + num(l.net_payable_amount), 0)
+    const net = roundRupees((done.lines || []).reduce((s, l) => s + num(l.net_payable_amount), 0) - num(done.bill?.advance_amount))
     return (
       <div className="bp-card fb-done">
         <div className="fb-done-tick">✓</div>
@@ -571,32 +610,7 @@ export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, 
                 <div className="fb-gross">
                   {T.gross}: <b>{inr(gross)}</b>
                 </div>
-                <div className="fb-ded-title">{T.deduction}</div>
-                <div className="fb-ded">
-                  {CHARGES.map((k) => {
-                    const lockedBox = c.type && c.type !== k
-                    const amt = num(l.rates[k]) * num(l.total_weight_quintal)
-                    return (
-                      <label key={k} className={lockedBox ? 'locked' : c.type === k ? 'on' : ''}>
-                        <span>
-                          {lockedBox ? '🔒 ' : ''}
-                          {T[k]}
-                        </span>
-                        <div>
-                          <input
-                            value={l.rates[k]}
-                            disabled={!!lockedBox}
-                            onChange={(e) => setRate(l.token_id, k, e.target.value)}
-                            inputMode="decimal"
-                            placeholder="0"
-                          />
-                          <em>{T.perQtl}</em>
-                        </div>
-                        <small>{lockedBox ? `₹0 (${T.locked})` : amt > 0 ? `= ${inr(amt)}` : ' '}</small>
-                      </label>
-                    )
-                  })}
-                </div>
+                <UtraiLine lang={lang} line={l} />
                 <div className="fb-net">
                   {T.net}: <b>{inr(gross - c.amount)}</b>
                 </div>
@@ -639,7 +653,7 @@ export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, 
           <div className="fb-modal-box" onClick={(e) => e.stopPropagation()}>
             <h2>{T.payTitle}</h2>
             <p>
-              {T.grandNet}: <b>{inr(gNet)}</b>
+              {T.grandNet}: <b>{inr(netAfter)}</b>
             </p>
             {chosen && (
               <p className="bp-muted">
@@ -716,6 +730,36 @@ export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, 
             </button>
           </div>
         </div>
+      )}
+
+      {askAdv && (
+        <AdvanceModal
+          lang={lang}
+          amount={Math.round(gNet * 100) / 100}
+          onCancel={() => setAskAdv(false)}
+          onDone={(a) => {
+            setAdvance(a)
+            setAskAdv(false)
+            setAskMode(true)
+          }}
+        />
+      )}
+
+      {confirmMode && (
+        <ConfirmModal
+          lang={lang}
+          farmer={chosen?.name}
+          date={lines[0] ? prettyDate(String(lines[0].token_date).slice(0, 10), lang) : ''}
+          tokens={lines.length}
+          gross={gGross}
+          utrai={gDed}
+          advance={advance}
+          mode={confirmMode}
+          busy={busy === 'bill'}
+          paper={paper}
+          onBack={() => setConfirmMode('')}
+          onConfirm={() => saveBill(confirmMode)}
+        />
       )}
     </div>
   )
