@@ -32,7 +32,7 @@ export const fetchBillToken = (token, number, date) =>
 /** items = [{ token_id, charge_type: 'utrai'|'mapai'|'hamali', charge_rate }] */
 export const addToPending = (token, items) => call('broker_web_add_pending', { p_token: token, p_items: items })
 
-/** Makes the bill. mode = 'CASH' | 'RTGS'. billTokenId = the bill is in the name of this
+/** Makes the bill. mode = 'CASH' | 'RTGS' | 'UPI' | 'CHEQUE 123 (SBI)' | 'OTHER: NEFT'. billTokenId = the bill is in the name of this
  *  token's farmer (tokens of different farmers can be in one bill); null = first token.
  *  Returns { ok, bill, broker, mandi, lines } */
 export const makeFarmerBill = (token, items, mode, billTokenId = null) =>
@@ -66,13 +66,15 @@ export const fetchUnbilledBuyerItems = (token) =>
   call('broker_web_pending', { p_token: token, p_kind: 'buyer' }).then((d) => d || [])
 
 /** Makes ONE bill for all unbilled items of a buyer. tokenIds = the items shown on screen.
+ *  applyTds = true → 2% of brokerage is cut (the "Cut TDS" switch).
  *  Returns print data, or { ok:false, error:'changed' } when new items came in. */
-export const makeBuyerBill = (token, buyerId, brokeragePercent, tokenIds) =>
+export const makeBuyerBill = (token, buyerId, brokeragePercent, tokenIds, applyTds = false) =>
   call('broker_web_make_buyer_bill', {
     p_token: token,
     p_buyer: buyerId,
     p_brokerage_percent: brokeragePercent,
     p_token_ids: tokenIds,
+    p_apply_tds: !!applyTds,
   })
 
 /** Print data of a saved buyer bill */

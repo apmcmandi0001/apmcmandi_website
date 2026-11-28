@@ -193,7 +193,15 @@ export default function ExportBills({ lang, acc, onBack, onExpired, buyer = fals
     downloadBlob(blob, `${buyer ? 'Buyer' : 'Broker'}_${safe}_${data.period.file}.xlsx`)
   }
 
+  /** bills print in bill-number order (001, 002, 003…) — same as the app's Print all */
+  const byNo = (list) =>
+    [...list].sort(
+      (a, b) =>
+        String(a.bill?.bill_date || '').localeCompare(String(b.bill?.bill_date || '')) || num(a.bill?.bill_no) - num(b.bill?.bill_no),
+    )
+
   function pdf(list, printer, name) {
+    if (printer !== printTransfers) list = byNo(list)
     if (list.length > 150 && !window.confirm(T.big.replace('{n}', list.length))) return
     const ok = printer(list, null, `${name}_${data.period.file}`)
     if (!ok) alert(T.popup)
