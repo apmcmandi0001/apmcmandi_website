@@ -30,6 +30,26 @@ const pattiNo = (firm, no) => {
   return ini ? `${ini}/${no}` : String(no)
 }
 
+/**
+ * Payment line on the bill — same words as the app:
+ *   CASH → "चुकारा नगदी द्वारे मिळाला."   RTGS → "चुकारा RTGS द्वारे मिळाला."
+ *   CHEQUE… → चेक   UPI → UPI   "OTHER: NEFT" → NEFT   unknown → the mandi's own text
+ */
+export function receivedLine(mode, fallback = 'चुकारा नगदी/चेक द्वारे मिळाला.') {
+  const raw = String(mode || '').trim()
+  const m = raw.toUpperCase()
+  let via
+  if (!m || m === 'CASH') via = 'नगदी'
+  else if (m.startsWith('RTGS')) via = 'RTGS'
+  else if (m.startsWith('CHEQUE')) via = 'चेक'
+  else if (m.startsWith('UPI')) via = 'UPI'
+  else if (m.startsWith('OTHER')) {
+    via = raw.replace(/^other:?\s*/i, '').trim()
+    if (!via) return fallback
+  } else return fallback
+  return `चुकारा ${via} द्वारे मिळाला.`
+}
+
 function page(d, t, rows, last, pageNo, pageCount) {
   const T = (k) => esc(t[k])
   const body = rows
@@ -63,7 +83,7 @@ function page(d, t, rows, last, pageNo, pageCount) {
           <div><span>${T('expenses')}</span><span>${m2(d.expenses)}</span></div>
         </div>
         <div class="mid">
-          <div>${T('received')}</div>
+          <div>${esc(d.receivedLine)}</div>
           <div class="sign">
             <div><span>${T('signFarmer')}</span><small>${T('amountLabel')} 0.00</small></div>
             <div><span>${T('signBroker')}</span><small>${T('cheque')}</small></div>
@@ -155,11 +175,13 @@ export function farmerBillPages(data) {
     line2: t.header2 || md.line2 || '',
     address: t.address || md.address || '',
     brokerLine: phone ? `${firm} ${mrDigits(phone)}` : firm,
-    pattiNo: pattiNo(firm, b.bill_no),
+    // broker's own serial (UP005) when the server has it, else the old number (BC/145)
+    pattiNo: b.bill_code || pattiNo(firm, b.bill_no),
     farmer: String(b.farmer_name || '').toUpperCase(),
     village: String(lines.find((l) => l.village)?.village || '-').toUpperCase(),
     date: dmy(b.bill_date),
     mode: String(b.payment_mode || 'CASH').toUpperCase(),
+    receivedLine: receivedLine(b.payment_mode, t.received),
     utrai,
     mapai,
     hamali,
@@ -203,5 +225,5 @@ export function printFarmerBills(list, win, title = 'Bills') {
 }
 
 export function printFarmerBill(data, win) {
-  return printFarmerBills([data], win, 'Farmer_Bill_' + (data?.bill?.bill_no ?? ''))
+  return printFarmerBills([data], win, 'Farmer_Bill_' + (data?.bill?.bill_code || data?.bill?.bill_no || ''))
 }

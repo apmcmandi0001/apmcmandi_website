@@ -237,7 +237,7 @@ export default function BuyerBill({ lang, acc, onBack, onExpired }) {
         <div className="fb-done-tick">✓</div>
         <h1 className="bp-name">{T.made}</h1>
         <p className="bp-muted">
-          {T.billNo} <b>{done.bill?.bill_no}</b> · {done.buyer?.name}
+          {T.billNo} <b>{done.bill?.bill_code || done.bill?.bill_no}</b> · {done.buyer?.name}
         </p>
         <div className="fb-done-amt">{inr(done.bill?.total_amount)}</div>
         <div className="fb-actions">

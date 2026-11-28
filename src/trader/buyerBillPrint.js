@@ -130,7 +130,8 @@ export function buyerBillPages(data) {
     line2: t.header2 || md.line2 || '',
     address: t.address || md.address || '',
     brokerLine: phone ? `${firm} ${mrDigits(phone)}` : firm,
-    billNo: billNo(firm, b.bill_no),
+    // broker's own serial (UP-B001) when the server has it, else the old number
+    billNo: b.bill_code || billNo(firm, b.bill_no),
     buyer: String(data?.buyer?.firm || data?.buyer?.name || '-').toUpperCase(),
     date: dmy(b.bill_date),
     pan: br.pan || '',
@@ -174,5 +175,5 @@ export function printBuyerBills(list, win, title = 'Bills') {
 }
 
 export function printBuyerBill(data, win) {
-  return printBuyerBills([data], win, 'Buyer_Bill_' + (data?.bill?.bill_no ?? ''))
+  return printBuyerBills([data], win, 'Buyer_Bill_' + (data?.bill?.bill_code || data?.bill?.bill_no || ''))
 }

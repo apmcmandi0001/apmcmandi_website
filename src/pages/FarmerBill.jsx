@@ -10,7 +10,7 @@ import './BrokerExtra.css'
 //   pick date → list of that date's tokens ready for a bill (search, tick)
 //   → one deduction per token (Utrai / Mapai / Hamali, ₹ per quintal)
 //   → tokens of different farmers may go in one bill: pick whose name it is in
-//   → Add to Pending  or  Generate Bill (CASH / RTGS) → print the bill
+//   → Add to Pending  or  Generate Bill (CASH / RTGS / CHEQUE / UPI / OTHER) → print
 // =============================================================================
 
 const TEXT = {
@@ -49,6 +49,14 @@ const TEXT = {
     payNote: 'This is printed on the bill',
     cash: 'Cash',
     rtgs: 'Bank transfer',
+    chequeW: 'Cheque',
+    upiW: 'UPI / PhonePe / GPay',
+    otherW: 'Other',
+    chequeNo: 'Cheque number',
+    bank: 'Bank name',
+    otherNote: 'How is it paid? (e.g. NEFT)',
+    makeIt: 'Make bill',
+    backModes: '← Other mode',
     cancel: 'Cancel',
     wait: 'Please wait…',
     added: '✓ {n} tokens added to Pending Bills',
@@ -69,7 +77,8 @@ const TEXT = {
       no_weight: 'Weighing pending for this token',
       no_charge: 'Enter Utrai, Mapai or Hamali for every token',
       duplicate: 'A token was added twice',
-      no_mode: 'Choose Cash or RTGS',
+      no_mode: 'Choose how the farmer is paid',
+      no_note: 'Write how it is paid',
       bad_name: 'Choose whose name the bill is in',
       server: 'Server error. Please try again',
     },
@@ -110,6 +119,14 @@ const TEXT = {
     payNote: 'यह बिल पर छपेगा',
     cash: 'नगद',
     rtgs: 'बैंक ट्रांसफर',
+    chequeW: 'चेक',
+    upiW: 'UPI / PhonePe / GPay',
+    otherW: 'दूसरा',
+    chequeNo: 'चेक नंबर',
+    bank: 'बैंक का नाम',
+    otherNote: 'भुगतान कैसे? (जैसे NEFT)',
+    makeIt: 'बिल बनाएं',
+    backModes: '← दूसरा तरीका',
     cancel: 'रद्द करें',
     wait: 'कृपया रुकें…',
     added: '✓ {n} टोकन पेंडिंग में जोड़े',
@@ -130,7 +147,8 @@ const TEXT = {
       no_weight: 'तोलाई अभी बाकी है',
       no_charge: 'हर टोकन के लिए उतराई / मापाई / हमाली में से एक डालें',
       duplicate: 'एक टोकन दो बार जोड़ा गया',
-      no_mode: 'नगद या RTGS चुनें',
+      no_mode: 'भुगतान का तरीका चुनें',
+      no_note: 'भुगतान कैसे हुआ, लिखें',
       bad_name: 'बिल किसके नाम पर है, चुनें',
       server: 'सर्वर त्रुटि। फिर से कोशिश करें',
     },
@@ -171,6 +189,14 @@ const TEXT = {
     payNote: 'हे बिलावर छापले जाईल',
     cash: 'रोख',
     rtgs: 'बँक ट्रान्सफर',
+    chequeW: 'चेक',
+    upiW: 'UPI / PhonePe / GPay',
+    otherW: 'इतर',
+    chequeNo: 'चेक नंबर',
+    bank: 'बँकेचे नाव',
+    otherNote: 'पेमेंट कसे? (उदा. NEFT)',
+    makeIt: 'बिल बनवा',
+    backModes: '← दुसरी पद्धत',
     cancel: 'रद्द करा',
     wait: 'कृपया थांबा…',
     added: '✓ {n} टोकन पेंडिंगमध्ये जोडले',
@@ -191,7 +217,8 @@ const TEXT = {
       no_weight: 'तोलाई अजून बाकी आहे',
       no_charge: 'प्रत्येक टोकनसाठी उतराई / मापाई / हमाली पैकी एक टाका',
       duplicate: 'एक टोकन दोनदा जोडला',
-      no_mode: 'रोख किंवा RTGS निवडा',
+      no_mode: 'पेमेंट पद्धत निवडा',
+      no_note: 'पेमेंट कसे झाले ते लिहा',
       bad_name: 'बिल कोणाच्या नावावर आहे ते निवडा',
       server: 'सर्व्हर त्रुटी. पुन्हा प्रयत्न करा',
     },
@@ -232,6 +259,11 @@ export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, 
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   const [askMode, setAskMode] = useState(false)
+  const [modeStep, setModeStep] = useState('') // '' = pick a mode | CHEQUE | OTHER (need details)
+  const [chequeNo, setChequeNo] = useState('')
+  const [bank, setBank] = useState('')
+  const [otherNote, setOtherNote] = useState('')
+  const [modeErr, setModeErr] = useState('')
   const [done, setDone] = useState(null) // print data of the bill just made
   const preselected = useRef(false)
 
@@ -353,7 +385,24 @@ export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, 
     setErr('')
     setOk('')
     if (!allCharged()) return setErr(T.errors.no_charge)
+    setModeStep('')
+    setModeErr('')
+    setChequeNo('')
+    setBank('')
+    setOtherNote('')
     setAskMode(true)
+  }
+
+  /** same words the app saves: "CHEQUE 123456 (SBI)" · "OTHER: NEFT" */
+  function makeWithDetails() {
+    if (modeStep === 'CHEQUE') {
+      const no = chequeNo.trim()
+      const bk = bank.trim()
+      return makeBill(`CHEQUE${no ? ' ' + no : ''}${bk ? ` (${bk})` : ''}`.slice(0, 80))
+    }
+    const note = otherNote.trim()
+    if (!note) return setModeErr(T.errors.no_note)
+    return makeBill(`OTHER: ${note}`.slice(0, 80))
   }
 
   async function makeBill(mode) {
@@ -385,7 +434,7 @@ export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, 
         <div className="fb-done-tick">✓</div>
         <h1 className="bp-name">{T.made}</h1>
         <p className="bp-muted">
-          {T.billNo} <b>{done.bill?.bill_no}</b> · {done.bill?.farmer_name} · {done.bill?.payment_mode}
+          {T.billNo} <b>{done.bill?.bill_code || done.bill?.bill_no}</b> · {done.bill?.farmer_name} · {done.bill?.payment_mode}
         </p>
         <div className="fb-done-amt">{inr(net)}</div>
         <div className="fb-actions">
@@ -597,18 +646,70 @@ export default function FarmerBill({ lang, acc, onBack, onExpired, initialDate, 
                 {T.billFor}: <b>{chosen.name}</b>
               </p>
             )}
-            <div className="fb-modes">
-              <button type="button" className="cash" onClick={() => makeBill('CASH')}>
-                <span>💵</span>
-                <b>CASH</b>
-                <small>{T.cash}</small>
-              </button>
-              <button type="button" className="rtgs" onClick={() => makeBill('RTGS')}>
-                <span>🏦</span>
-                <b>RTGS</b>
-                <small>{T.rtgs}</small>
-              </button>
-            </div>
+            {modeStep === '' ? (
+              <div className="fb-modes" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}>
+                <button type="button" className="cash" onClick={() => makeBill('CASH')}>
+                  <span>💵</span>
+                  <b>CASH</b>
+                  <small>{T.cash}</small>
+                </button>
+                <button type="button" className="rtgs" onClick={() => makeBill('RTGS')}>
+                  <span>🏦</span>
+                  <b>RTGS</b>
+                  <small>{T.rtgs}</small>
+                </button>
+                <button type="button" className="rtgs" onClick={() => setModeStep('CHEQUE')}>
+                  <span>🧾</span>
+                  <b>CHEQUE</b>
+                  <small>{T.chequeW}</small>
+                </button>
+                <button type="button" className="rtgs" onClick={() => makeBill('UPI')}>
+                  <span>📱</span>
+                  <b>UPI</b>
+                  <small>{T.upiW}</small>
+                </button>
+                <button type="button" className="cash" onClick={() => setModeStep('OTHER')}>
+                  <span>✏️</span>
+                  <b>OTHER</b>
+                  <small>{T.otherW}</small>
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gap: 10, margin: '12px 0', textAlign: 'left' }}>
+                <b>{modeStep === 'CHEQUE' ? `🧾 CHEQUE — ${T.chequeW}` : `✏️ OTHER — ${T.otherW}`}</b>
+                {modeStep === 'CHEQUE' ? (
+                  <>
+                    <input
+                      className="bp-input"
+                      value={chequeNo}
+                      onChange={(e) => setChequeNo(e.target.value.replace(/[^\dA-Za-z]/g, '').slice(0, 20))}
+                      placeholder={T.chequeNo}
+                      inputMode="numeric"
+                      autoFocus
+                    />
+                    <input className="bp-input" value={bank} onChange={(e) => setBank(e.target.value.slice(0, 30))} placeholder={T.bank} />
+                  </>
+                ) : (
+                  <input
+                    className="bp-input"
+                    value={otherNote}
+                    onChange={(e) => {
+                      setOtherNote(e.target.value.slice(0, 40))
+                      setModeErr('')
+                    }}
+                    placeholder={T.otherNote}
+                    autoFocus
+                  />
+                )}
+                {modeErr && <div className="bp-error">{modeErr}</div>}
+                <button type="button" className="bp-btn" onClick={makeWithDetails}>
+                  🧾 {T.makeIt}
+                </button>
+                <button type="button" className="fb-link" onClick={() => setModeStep('')}>
+                  {T.backModes}
+                </button>
+              </div>
+            )}
             <p className="fb-note">{T.payNote}</p>
             <button type="button" className="bp-btn bp-btn-outline" onClick={() => setAskMode(false)}>
               {T.cancel}
