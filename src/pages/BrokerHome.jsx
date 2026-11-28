@@ -284,6 +284,22 @@ const TEXT = {
 }
 
 // ------------------------------------------------------------------ helpers
+// Remember the open screen in this browser tab, so Refresh stays on the same page
+const remember = (k) => {
+  try {
+    return JSON.parse(sessionStorage.getItem(k) || 'null')
+  } catch {
+    return null
+  }
+}
+const keep = (k, v) => {
+  try {
+    if (v == null) sessionStorage.removeItem(k)
+    else sessionStorage.setItem(k, JSON.stringify(v))
+  } catch {
+    /* private window: refresh goes back to the start */
+  }
+}
 const ymd = (d) => {
   const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000)
   return z.toISOString().slice(0, 10)
@@ -377,17 +393,30 @@ function buildSales(data, selDate) {
 export default function BrokerHome({ lang, acc, onBack, backLabel }) {
   const T = TEXT[lang] || TEXT.en
   const BT = BROKER_TEXT[lang] || BROKER_TEXT.en
-  const [date, setDate] = useState(() => ymd(new Date()))
+  // screen + date are kept on Refresh (this tab, this account)
+  const KEY = `apmc_broker_view_${acc.account_id || acc.login_id || acc.name}`
+  const first = remember(KEY)
+  const [date, setDate] = useState(() => first?.date || ymd(new Date()))
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState('')
   const [reload, setReload] = useState(0)
   // home | progress | bin | farmer | bills | pending | commodity | token | …
-  const [view, setView] = useState({ name: 'home' })
+  const [view, setView] = useState(() => first?.view || { name: 'home' })
+
+  useEffect(() => {
+    keep(KEY, { view, date })
+  }, [KEY, view, date])
+
+  /** leaving this account → forget its screen */
+  function leave() {
+    keep(KEY, null)
+    onBack()
+  }
 
   function expired() {
     alert(T.expired)
-    onBack()
+    leave()
   }
 
   useEffect(() => {
@@ -528,7 +557,7 @@ export default function BrokerHome({ lang, acc, onBack, backLabel }) {
   const me = data?.me || {}
   return (
     <div className="bh">
-      <Header T={T} lang={lang} acc={acc} me={me} date={date} setDate={setDate} onBack={onBack} backLabel={backLabel || T.back} onFind={(n) => setView({ name: 'token', number: n, date })} />
+      <Header T={T} lang={lang} acc={acc} me={me} date={date} setDate={setDate} onBack={leave} backLabel={backLabel || T.back} onFind={(n) => setView({ name: 'token', number: n, date })} />
 
       {msg && <div className="bp-error">{msg}</div>}
 

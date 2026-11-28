@@ -3,6 +3,8 @@ import { inr, prettyDate } from '../data'
 import { fetchBuyerDashboard, fetchBuyerToken } from '../trader/traderApi'
 import ExportBills from './ExportBills'
 import OtaBill from './OtaBill'
+import BuyerPurchase from './BuyerPurchase'
+import BuyerCancelled from './BuyerCancelled'
 import './BrokerPortal.css'
 import './BrokerHome.css'
 import './FarmerBill.css'
@@ -15,6 +17,7 @@ import './FarmerBill.css'
 //   mandi market rates · recent purchases
 //   Live card (top): today's mandi auctions — crop · est. qtl · ₹/q (weighted by est. qtl), every minute
 //   Ota Bill tile → OtaBill page (day-wise, commodity-wise, A5 print)
+//   Purchase Report tile (A4 register PDF) · Cancelled tokens tile
 // renderBills(tab, back) shows the bills screens (they live in TraderPortal).
 // =============================================================================
 
@@ -46,6 +49,10 @@ const TEXT = {
     exportSub: 'Excel / PDF',
     ota: 'Ota Bill',
     otaSub: 'Day-wise, print',
+    purchaseRep: 'Purchase Report',
+    purchaseRepSub: 'Register PDF',
+    cancelled: 'Cancelled tokens',
+    cancelledSub: 'Refused / deleted',
     purchase: 'Purchase value',
     lots: 'lots',
     qty: 'Quantity weighed',
@@ -121,6 +128,10 @@ const TEXT = {
     exportSub: 'Excel / PDF',
     ota: 'ओटा बिल',
     otaSub: 'दिन अनुसार, प्रिंट',
+    purchaseRep: 'खरीद रिपोर्ट',
+    purchaseRepSub: 'रजिस्टर PDF',
+    cancelled: 'रद्द टोकन',
+    cancelledSub: 'मना / हटाए गए',
     purchase: 'कुल खरीद',
     lots: 'लॉट',
     qty: 'तौला गया वजन',
@@ -196,6 +207,10 @@ const TEXT = {
     exportSub: 'Excel / PDF',
     ota: 'ओटा बिल',
     otaSub: 'दिवसानुसार, प्रिंट',
+    purchaseRep: 'खरेदी रिपोर्ट',
+    purchaseRepSub: 'रजिस्टर PDF',
+    cancelled: 'रद्द टोकन',
+    cancelledSub: 'नाकारले / काढले',
     purchase: 'एकूण खरेदी',
     lots: 'लॉट',
     qty: 'तोललेले वजन',
@@ -247,6 +262,22 @@ const TEXT = {
 }
 
 // ------------------------------------------------------------------ helpers
+// Remember the open screen in this browser tab, so Refresh stays on the same page
+const remember = (k) => {
+  try {
+    return JSON.parse(sessionStorage.getItem(k) || 'null')
+  } catch {
+    return null
+  }
+}
+const keep = (k, v) => {
+  try {
+    if (v == null) sessionStorage.removeItem(k)
+    else sessionStorage.setItem(k, JSON.stringify(v))
+  } catch {
+    /* private window: refresh goes back to the start */
+  }
+}
 const pad = (v) => String(v).padStart(2, '0')
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const parse = (s) => {
@@ -298,15 +329,29 @@ function groupBy(list, key) {
 export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills }) {
   const T = TEXT[lang] || TEXT.en
   const today = ymd(new Date())
-  const [period, setPeriod] = useState('today')
-  const [from, setFrom] = useState(today)
-  const [to, setTo] = useState(today)
+  // screen + period are kept on Refresh (this tab, this account)
+  const KEY = `apmc_buyer_view_${acc.account_id || acc.login_id || acc.name}`
+  const first = remember(KEY)
+  const [period, setPeriod] = useState(() => first?.period || 'today')
+  const [from, setFrom] = useState(() => (first?.period && first.period !== 'today' ? first.from : today))
+  const [to, setTo] = useState(() => (first?.period && first.period !== 'today' ? first.to : today))
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState('')
   const [reload, setReload] = useState(0)
-  const [view, setView] = useState({ name: 'home' })
+  const [view, setView] = useState(() => first?.view || { name: 'home' })
   const [live, setLive] = useState([]) // today's mandi auctions by crop
+
+  useEffect(() => {
+    // a list of lots is not kept (it can be big) → Refresh opens the dashboard there
+    keep(KEY, { view: view.name === 'lots' ? { name: 'home' } : view, period, from, to })
+  }, [KEY, view, period, from, to])
+
+  /** leaving this account → forget its screen */
+  function leave() {
+    keep(KEY, null)
+    onBack()
+  }
 
   // live average: today's auctions of the whole mandi, every minute
   useEffect(() => {
@@ -325,7 +370,7 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
 
   function expired() {
     alert(T.expired)
-    onBack()
+    leave()
   }
 
   useEffect(() => {
@@ -365,6 +410,8 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
   if (['bills', 'unbilled', 'cess'].includes(view.name)) return renderBills(view.name, home)
   if (view.name === 'export') return <ExportBills buyer lang={lang} acc={acc} onBack={home} onExpired={expired} />
   if (view.name === 'ota') return <OtaBill lang={lang} acc={acc} onBack={home} onExpired={expired} />
+  if (view.name === 'purchase') return <BuyerPurchase lang={lang} acc={acc} onBack={home} onExpired={expired} />
+  if (view.name === 'cancelled') return <BuyerCancelled lang={lang} acc={acc} onBack={home} onExpired={expired} />
   if (view.name === 'token')
     return <LotDetail T={T} lang={lang} acc={acc} number={view.number} date={view.date} onBack={() => setView(view.from || { name: 'home' })} onExpired={expired} />
   if (view.name === 'lots')
@@ -391,7 +438,7 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
             <h1>{data?.me || acc.name}</h1>
             <div className="bh-sub">{acc.mandi_name}</div>
           </div>
-          <button type="button" className="bh-ghost" onClick={onBack}>
+          <button type="button" className="bh-ghost" onClick={leave}>
             {backLabel || T.back}
           </button>
         </div>
@@ -433,6 +480,8 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
           },
           { k: 'cess', icon: '🏛', title: T.cess, sub: T.cessSub },
           { k: 'ota', icon: '📋', title: T.ota, sub: T.otaSub },
+          { k: 'purchase', icon: '📑', title: T.purchaseRep, sub: T.purchaseRepSub },
+          { k: 'cancelled', icon: '❌', title: T.cancelled, sub: T.cancelledSub },
           { k: 'export', icon: '⬇', title: T.export, sub: T.exportSub },
         ].map((t) => (
           <button key={t.k} type="button" className={'bh-tile by-tile-' + t.k} onClick={() => setView({ name: t.k })}>

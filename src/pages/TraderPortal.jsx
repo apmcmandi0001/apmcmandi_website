@@ -29,6 +29,7 @@ import './BrokerExtra.css' // ‹ month › bar (same look as Token progress)
 
 // =============================================================================
 // Trader login (same system as the app)
+//   Refresh keeps the open account and its screen (remembered in this tab).
 //   Mobile + OTP → My Accounts (broker / buyer accounts of this phone)
 //   → Broker: farmer / buyer / transfer bills + pending
 //   → Buyer:  bills from brokers · not billed yet · CESS bills (paid / unpaid)
@@ -324,6 +325,24 @@ const TEXT = {
 
 const BACK_HOME = { en: '← Dashboard', hi: '← डैशबोर्ड', mr: '← डॅशबोर्ड' }
 
+// Remember the open screen in this browser tab, so Refresh stays on the same page
+const remember = (k) => {
+  try {
+    return JSON.parse(sessionStorage.getItem(k) || 'null')
+  } catch {
+    return null
+  }
+}
+const keep = (k, v) => {
+  try {
+    if (v == null) sessionStorage.removeItem(k)
+    else sessionStorage.setItem(k, JSON.stringify(v))
+  } catch {
+    /* private window: refresh goes back to the start */
+  }
+}
+const OPENED_KEY = 'apmc_trader_opened_v1'
+
 const ymd = (d) => {
   const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000)
   return z.toISOString().slice(0, 10)
@@ -349,13 +368,21 @@ export default function TraderPortal() {
   const T = TEXT[lang] || TEXT.en
   const BT = BROKER_TEXT[lang] || BROKER_TEXT.en
   const [session, setSession] = useState(() => getTraderSession())
-  const [opened, setOpened] = useState(null) // { type, token, name, mandi_name }
+  // the open account { type, token, name, mandi_name } — kept on Refresh (this tab only)
+  const [opened, setOpenedState] = useState(() => (getTraderSession() ? remember(OPENED_KEY) : null))
+  const setOpened = (v) => {
+    keep(OPENED_KEY, v)
+    setOpenedState(v)
+  }
 
   // check the saved login once when the page opens
   useEffect(() => {
     let alive = true
     checkTraderSession().then((s) => {
-      if (alive && !s) setSession(null)
+      if (alive && !s) {
+        setSession(null)
+        setOpened(null)
+      }
     })
     return () => {
       alive = false
