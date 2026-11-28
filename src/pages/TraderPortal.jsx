@@ -22,6 +22,7 @@ import BrokerHome from './BrokerHome'
 import BuyerHome from './BuyerHome'
 import './BrokerPortal.css'
 import './TraderPortal.css'
+import './BrokerExtra.css' // ‹ month › bar (same look as Token progress)
 
 // =============================================================================
 // Trader login (same system as the app)
@@ -94,6 +95,12 @@ const TEXT = {
     supervision: 'Supervision fee',
     totalBills: 'Total of these bills',
     totalWaiting: 'Waiting to be billed',
+    cessBills: 'Cess bills',
+    cessTotal: 'Total bill',
+    billsCount: 'Bills',
+    paidAmt: 'Paid',
+    unpaidAmt: 'Unpaid',
+    noMonth: 'No CESS bill for this month',
     errors: {
       bad_phone: 'Enter a valid 10-digit mobile number',
       too_many: 'Too many tries. Please try again after some time',
@@ -183,6 +190,12 @@ const TEXT = {
     supervision: 'सुपरविज़न फीस',
     totalBills: 'इन बिलों का कुल',
     totalWaiting: 'बिल बनना बाकी',
+    cessBills: 'सेस बिल',
+    cessTotal: 'कुल बिल',
+    billsCount: 'बिल',
+    paidAmt: 'भुगतान हुआ',
+    unpaidAmt: 'बाकी',
+    noMonth: 'इस महीने का कोई सेस बिल नहीं',
     errors: {
       bad_phone: 'सही 10 अंकों का मोबाइल नंबर डालें',
       too_many: 'बहुत बार कोशिश हुई। कुछ देर बाद कोशिश करें',
@@ -272,6 +285,12 @@ const TEXT = {
     supervision: 'सुपरव्हिजन फी',
     totalBills: 'या बिलांचे एकूण',
     totalWaiting: 'बिल होणे बाकी',
+    cessBills: 'सेस बिल',
+    cessTotal: 'एकूण बिल',
+    billsCount: 'बिले',
+    paidAmt: 'भरले',
+    unpaidAmt: 'बाकी',
+    noMonth: 'या महिन्याचे सेस बिल नाही',
     errors: {
       bad_phone: 'योग्य १० अंकी मोबाईल नंबर टाका',
       too_many: 'खूप वेळा प्रयत्न झाले. थोड्या वेळाने प्रयत्न करा',
@@ -1016,13 +1035,25 @@ function BuyerUnbilled({ T, lang, acc, onExpired }) {
   )
 }
 
+/**
+ * CESS bills — month-wise (bills are made once a month), same as the app:
+ *   ‹ month › · two sections: Cess bills (list) and Total bill (totals only, no PDF)
+ */
 function BuyerCess({ T, lang, acc, onExpired }) {
   const { rows, loading, msg } = useLoad(() => fetchBuyerCess(acc.token), [acc.token], onExpired, T)
   const [open, setOpen] = useState(null)
+  const [month, setMonth] = useState('') // 'YYYY-MM'
+  const [section, setSection] = useState('bills') // bills | total
+
+  const monthOf = (c) => String(c.period_month || '').slice(0, 7)
+  const months = useMemo(() => [...new Set(rows.map(monthOf).filter(Boolean))].sort().reverse(), [rows])
+  const cur = month && months.includes(month) ? month : months[0] || ''
+  const idx = months.indexOf(cur)
+  const list = rows.filter((c) => monthOf(c) === cur)
 
   const monthName = (d) => {
     try {
-      return new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString(
+      return new Date(String(d).slice(0, 7) + '-01T00:00:00').toLocaleDateString(
         lang === 'en' ? 'en-IN' : lang === 'mr' ? 'mr-IN' : 'hi-IN',
         { month: 'long', year: 'numeric' },
       )
@@ -1035,56 +1066,132 @@ function BuyerCess({ T, lang, acc, onExpired }) {
   if (loading) return <div className="bp-empty">{T.wait}</div>
   if (rows.length === 0) return <div className="bp-empty">{T.noCess}</div>
 
+  const n = (v) => Number(v) || 0
+  const sum = (k) => list.reduce((s, c) => s + n(c[k]), 0)
+  const hasMarket = list.some((c) => c.market_fee != null)
+  const hasSup = list.some((c) => c.supervision_fee != null)
+  const paid = list.filter((c) => c.status === 'paid').reduce((s, c) => s + n(c.cess_amount), 0)
+  const total = sum('cess_amount')
+
   return (
-    <div className="bp-list">
-      {rows.map((c) => {
-        const paid = c.status === 'paid'
-        return (
-          <div key={c.id} className={'bp-group' + (open === c.id ? ' open' : '')}>
-            <button type="button" className="bp-row bp-group-head" onClick={() => setOpen(open === c.id ? null : c.id)}>
-              <div className="bp-row-main">
-                <div className="bp-row-no">
-                  {T.billNo} {c.bill_no ?? '-'}
-                </div>
-                <div className="bp-row-who">
-                  {T.month}: {monthName(c.period_month)}
-                </div>
-                <div className="bp-muted bp-small">
-                  <span className={'tp-status ' + (paid ? 'paid' : 'unpaid')}>{paid ? T.paid : T.unpaid}</span>
-                  {paid && c.paid_on ? ` · ${T.paidOn} ${prettyDate(c.paid_on, lang)}` : ''}
-                </div>
-              </div>
-              <div className="bp-row-amt">{inr(c.cess_amount)}</div>
-            </button>
-            {open === c.id && (
-              <div className="bp-group-body">
-                <div className="tp-breakup">
-                  {c.market_fee != null && (
-                    <div>
-                      <span>{T.marketFee}</span>
-                      <b>{inr(c.market_fee)}</b>
-                    </div>
-                  )}
-                  {c.supervision_fee != null && (
-                    <div>
-                      <span>{T.supervision}</span>
-                      <b>{inr(c.supervision_fee)}</b>
-                    </div>
-                  )}
-                  <div className="tp-breakup-total">
-                    <span>{T.total}</span>
-                    <b>{inr(c.cess_amount)}</b>
-                  </div>
-                </div>
-                <div className="bp-muted bp-small">
-                  {(c.items || []).length} {T.lots}
-                </div>
-              </div>
-            )}
+    <>
+      {/* ‹ month › (older is on the left) */}
+      <div className="bx-date">
+        <button type="button" aria-label="Older month" disabled={idx >= months.length - 1} onClick={() => setMonth(months[idx + 1])}>
+          ‹
+        </button>
+        <label style={{ position: 'relative' }}>
+          <span>{monthName(cur)}</span>
+          <select value={cur} onChange={(e) => setMonth(e.target.value)} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer' }}>
+            {months.map((m) => (
+              <option key={m} value={m}>
+                {monthName(m)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" aria-label="Newer month" disabled={idx <= 0} onClick={() => setMonth(months[idx - 1])}>
+          ›
+        </button>
+      </div>
+
+      <div className="bp-subtabs">
+        {['bills', 'total'].map((k) => (
+          <button key={k} type="button" className={section === k ? 'active' : ''} onClick={() => setSection(k)}>
+            {k === 'bills' ? T.cessBills : T.cessTotal}
+          </button>
+        ))}
+      </div>
+
+      {list.length === 0 ? (
+        <div className="bp-empty">{T.noMonth}</div>
+      ) : section === 'total' ? (
+        <div className="tp-breakup">
+          <div>
+            <span>{T.month}</span>
+            <b>{monthName(cur)}</b>
           </div>
-        )
-      })}
-    </div>
+          <div>
+            <span>{T.billsCount}</span>
+            <b>{list.length}</b>
+          </div>
+          {hasMarket && (
+            <div>
+              <span>{T.marketFee}</span>
+              <b>{inr(sum('market_fee'))}</b>
+            </div>
+          )}
+          {hasSup && (
+            <div>
+              <span>{T.supervision}</span>
+              <b>{inr(sum('supervision_fee'))}</b>
+            </div>
+          )}
+          <div>
+            <span>{T.paidAmt}</span>
+            <b>{inr(paid)}</b>
+          </div>
+          <div>
+            <span>{T.unpaidAmt}</span>
+            <b>{inr(total - paid)}</b>
+          </div>
+          <div className="tp-breakup-total">
+            <span>{T.total}</span>
+            <b>{inr(total)}</b>
+          </div>
+        </div>
+      ) : (
+        <div className="bp-list">
+          {list.map((c) => {
+            const isPaid = c.status === 'paid'
+            return (
+              <div key={c.id} className={'bp-group' + (open === c.id ? ' open' : '')}>
+                <button type="button" className="bp-row bp-group-head" onClick={() => setOpen(open === c.id ? null : c.id)}>
+                  <div className="bp-row-main">
+                    <div className="bp-row-no">
+                      {T.billNo} {c.bill_no ?? '-'}
+                    </div>
+                    <div className="bp-row-who">
+                      {T.month}: {monthName(c.period_month)}
+                    </div>
+                    <div className="bp-muted bp-small">
+                      <span className={'tp-status ' + (isPaid ? 'paid' : 'unpaid')}>{isPaid ? T.paid : T.unpaid}</span>
+                      {isPaid && c.paid_on ? ` · ${T.paidOn} ${prettyDate(c.paid_on, lang)}` : ''}
+                    </div>
+                  </div>
+                  <div className="bp-row-amt">{inr(c.cess_amount)}</div>
+                </button>
+                {open === c.id && (
+                  <div className="bp-group-body">
+                    <div className="tp-breakup">
+                      {c.market_fee != null && (
+                        <div>
+                          <span>{T.marketFee}</span>
+                          <b>{inr(c.market_fee)}</b>
+                        </div>
+                      )}
+                      {c.supervision_fee != null && (
+                        <div>
+                          <span>{T.supervision}</span>
+                          <b>{inr(c.supervision_fee)}</b>
+                        </div>
+                      )}
+                      <div className="tp-breakup-total">
+                        <span>{T.total}</span>
+                        <b>{inr(c.cess_amount)}</b>
+                      </div>
+                    </div>
+                    <div className="bp-muted bp-small">
+                      {(c.items || []).length} {T.lots}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </>
   )
 }
 

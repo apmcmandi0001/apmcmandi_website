@@ -12,12 +12,15 @@ import './FarmerBill.css'
 //   (bills from brokers, not billed yet, CESS, export) · KPIs · daily trend ·
 //   commodity report (my rate vs mandi rate) · brokers (drill-down) ·
 //   mandi market rates · recent purchases
+//   Live card (top): today's mandi auctions — crop · est. qtl · ₹/q, refreshed every minute
 // renderBills(tab, back) shows the bills screens (they live in TraderPortal).
 // =============================================================================
 
 const TEXT = {
   en: {
     title: 'Buyer Dashboard',
+    live: 'Live today',
+    liveSub: 'mandi average · updates every minute',
     back: '← My Accounts',
     backHome: '← Dashboard',
     today: 'Today',
@@ -89,6 +92,8 @@ const TEXT = {
   },
   hi: {
     title: 'खरीदार डैशबोर्ड',
+    live: 'आज लाइव',
+    liveSub: 'मंडी औसत · हर मिनट अपडेट',
     back: '← मेरे खाते',
     backHome: '← डैशबोर्ड',
     today: 'आज',
@@ -160,6 +165,8 @@ const TEXT = {
   },
   mr: {
     title: 'खरेदीदार डॅशबोर्ड',
+    live: 'आज लाइव्ह',
+    liveSub: 'मंडी सरासरी · दर मिनिटाला अपडेट',
     back: '← माझी खाती',
     backHome: '← डॅशबोर्ड',
     today: 'आज',
@@ -291,6 +298,22 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
   const [msg, setMsg] = useState('')
   const [reload, setReload] = useState(0)
   const [view, setView] = useState({ name: 'home' })
+  const [live, setLive] = useState([]) // today's mandi auctions by crop
+
+  // live average: today's auctions of the whole mandi, every minute
+  useEffect(() => {
+    let alive = true
+    const load = () =>
+      fetchBuyerDashboard(acc.token, today, today)
+        .then((d) => alive && d?.ok && setLive(d.market || []))
+        .catch(() => {}) // the card just keeps the last numbers
+    load()
+    const timer = setInterval(load, 60000)
+    return () => {
+      alive = false
+      clearInterval(timer)
+    }
+  }, [acc.token, today])
 
   function expired() {
     alert(T.expired)
@@ -387,6 +410,8 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
 
       {msg && <div className="bp-error">{msg}</div>}
 
+      <LiveCard T={T} rows={live} />
+
       <div className="bh-tiles by-tiles">
         {[
           { k: 'bills', icon: '🧾', title: T.bills, sub: T.billsSub },
@@ -420,6 +445,32 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
           setTo(d)
         }} />
       ) : null}
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ live average (compact)
+function LiveCard({ T, rows }) {
+  if (!rows.length) return null
+  return (
+    <div className="bp-card" style={{ padding: '10px 14px', margin: '10px 0' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+        <span style={{ width: 8, height: 8, borderRadius: 8, background: '#16a34a', boxShadow: '0 0 0 3px #16a34a33' }} />
+        <b style={{ fontSize: 14 }}>{T.live}</b>
+        <span className="bp-muted bp-small">· {T.liveSub}</span>
+      </div>
+      {rows.map((m) => (
+        <div
+          key={m.commodity_name}
+          style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '4px 0', borderTop: '1px solid var(--bp-line, #e5eef0)', fontSize: 14 }}
+        >
+          <b style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.commodity_name}</b>
+          <span className="bp-muted">
+            {T.est} {qtl(m.est)} {T.qtl}
+          </span>
+          <b style={{ minWidth: 90, textAlign: 'right' }}>{inr(Math.round(num(m.avg_rate)))}/q</b>
+        </div>
+      ))}
     </div>
   )
 }
