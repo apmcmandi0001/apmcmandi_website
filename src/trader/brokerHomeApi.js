@@ -110,3 +110,10 @@ export const fetchBrokerExport = (token, from, to, kinds) =>
     p_buyer: !!kinds.buyer,
     p_transfer: !!kinds.transfer,
   })
+
+// ----------------------------------------------------------------- reports
+/** Seller Register: { ok, firm, mandi, rows: [one per farmer bill] }. from/to = 'YYYY-MM-DD' */
+export const fetchSellerRegister = (token, from, to) => call('broker_web_seller_register', { p_token: token, p_from: from, p_to: to })
+
+/** Changes the admin made to my tokens (last `days` days), same list as the app */
+export const fetchAdminEdits = (token, days = 30) => call('broker_web_admin_edits', { p_token: token, p_days: days }).then((d) => d || [])

@@ -64,6 +64,9 @@ export const BROKER_TEXT = {
     total: 'Total',
     generateSoon: 'Generate bill button comes in the next update',
     generate: 'Generate Bill',
+    searchBills: 'Search bill no. or name',
+    printAll: 'Print all',
+    nothingFound: 'Nothing found',
     errors: {
       missing: 'Please fill mandi, Login ID and PIN',
       not_found: 'Login ID not found',
@@ -128,6 +131,9 @@ export const BROKER_TEXT = {
     total: 'कुल',
     generateSoon: 'बिल बनाने का बटन अगले अपडेट में आएगा',
     generate: 'बिल बनाएं',
+    searchBills: 'बिल नं. या नाम खोजें',
+    printAll: 'सब प्रिंट करें',
+    nothingFound: 'कुछ नहीं मिला',
     errors: {
       missing: 'मंडी, लॉगिन आईडी और पिन भरें',
       not_found: 'लॉगिन आईडी नहीं मिली',
@@ -192,6 +198,9 @@ export const BROKER_TEXT = {
     total: 'एकूण',
     generateSoon: 'बिल बनवण्याचे बटण पुढील अपडेटमध्ये येईल',
     generate: 'बिल बनवा',
+    searchBills: 'बिल नं. किंवा नाव शोधा',
+    printAll: 'सर्व प्रिंट करा',
+    nothingFound: 'काहीही सापडले नाही',
     errors: {
       missing: 'मंडी, लॉगिन आयडी आणि पिन भरा',
       not_found: 'लॉगिन आयडी सापडला नाही',
@@ -352,7 +361,7 @@ function LoginForm({ T, onLogin }) {
  * From the Trader page: pass onBack + backLabel → the top button goes back to
  * My Accounts instead of logging out.
  */
-export function BillsView({ T, lang, session, onLogout, onBack, backLabel, initialTab, onPrint }) {
+export function BillsView({ T, lang, session, onLogout, onBack, backLabel, initialTab, onPrint, onPrintAll }) {
   const [tab, setTab] = useState(initialTab || 'farmer')
   const [from, setFrom] = useState(monthStartYmd())
   const [to, setTo] = useState(todayYmd())
@@ -360,6 +369,17 @@ export function BillsView({ T, lang, session, onLogout, onBack, backLabel, initi
   const [loading, setLoading] = useState(false)
   const [msg, setMsg] = useState('')
   const [reload, setReload] = useState(0)
+  const [q, setQ] = useState('')
+  const [printing, setPrinting] = useState(false)
+
+  // search: bill no. (old or new) or name
+  const shown = rows.filter((r) => {
+    const s = q.trim().toLowerCase()
+    if (!s) return true
+    return [r.bill_no, r.bill_code, r.transfer_no, r.farmer_name, r.buyer_name, r.other_broker]
+      .map((x) => String(x ?? '').toLowerCase())
+      .some((x) => x.includes(s))
+  })
 
   useEffect(() => {
     if (tab === 'pending') return undefined
@@ -453,11 +473,37 @@ export function BillsView({ T, lang, session, onLogout, onBack, backLabel, initi
       ) : rows.length === 0 ? (
         <div className="bp-empty">{T.none}</div>
       ) : (
-        <div className="bp-list">
-          {rows.map((r) => (
-            <BillRow key={r.id} T={T} lang={lang} kind={tab} r={r} onPrint={onPrint} />
-          ))}
-        </div>
+        <>
+          <input className="bp-input" style={{ margin: '8px 0' }} placeholder={T.searchBills} value={q} onChange={(e) => setQ(e.target.value)} />
+          {/* Print all: every bill on the list in ONE print window, lowest bill no. first (same as the app) */}
+          {onPrintAll && tab !== 'transfer' && shown.length > 0 && (
+            <button
+              type="button"
+              className="bp-btn"
+              style={{ width: '100%', margin: '4px 0 10px' }}
+              disabled={printing}
+              onClick={async () => {
+                setPrinting(true)
+                try {
+                  await onPrintAll(tab, shown, from, to)
+                } finally {
+                  setPrinting(false)
+                }
+              }}
+            >
+              🖨 {printing ? T.wait : `${T.printAll} (${shown.length})`}
+            </button>
+          )}
+          {shown.length === 0 ? (
+            <div className="bp-empty">{T.nothingFound}</div>
+          ) : (
+            <div className="bp-list">
+              {shown.map((r) => (
+                <BillRow key={r.id} T={T} lang={lang} kind={tab} r={r} onPrint={onPrint} />
+              ))}
+            </div>
+          )}
+        </>
       )}
         </>
       )}

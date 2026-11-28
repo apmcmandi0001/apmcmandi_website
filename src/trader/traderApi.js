@@ -205,3 +205,11 @@ export const fetchBuyerExport = (token, from, to) => call('buyer_web_export', { 
 /** News of the mandis of my linked accounts (same as the app shows traders):
  *  [{ mandi_id, mandi_name, items: [{ id, body, style: 'ticker'|'banner' }] }] — only mandis with news */
 export const fetchTraderNews = (token) => call('trader_web_news', { p_token: token }).then((d) => d || [])
+
+// ----------------------------------------------------------------- buyer reports
+/** Lots I won that did not come to me (farmer refused / auctioned again / deleted). from/to null = all dates */
+export const fetchBuyerCancelled = (token, from, to) =>
+  call('buyer_web_cancelled', { p_token: token, p_from: from || null, p_to: to || null }).then((d) => d || [])
+
+/** Purchase Report: { ok, buyer, mandi, address, rows: [one per weighed token] } */
+export const fetchBuyerPurchase = (token, from, to) => call('buyer_web_purchase', { p_token: token, p_from: from, p_to: to }) 
