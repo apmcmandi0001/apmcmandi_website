@@ -3,6 +3,7 @@
 // Half A4 landscape (A5 landscape). Opens a print window; "Save as PDF" also works.
 // data = result of broker_web_make_farmer_bill / broker_web_farmer_bill_print
 // data.texts = the mandi's changed words (table bill_text); missing → original
+// Advance saved on the bill is taken off: Net = round(Amount − Advance), like the app
 // =============================================================================
 
 import { mergeBillTexts } from './billTexts'
@@ -14,6 +15,8 @@ const m2 = (v) => n(v).toFixed(2)
 const kg = (v) => (n(v) === Math.round(n(v)) ? String(Math.round(n(v))) : n(v).toFixed(1))
 const esc = (v) =>
   String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch])
+/** +0.40 / -0.30 */
+const signed2 = (v) => (n(v) > 0 ? '+' : n(v) < 0 ? '-' : '') + Math.abs(n(v)).toFixed(2)
 const mrDigits = (s) => String(s).replace(/[0-9]/g, (d) => '०१२३४५६७८९'[d])
 const dmy = (d) => {
   const p = String(d || '').slice(0, 10).split('-')
@@ -93,8 +96,9 @@ function page(d, t, rows, last, pageNo, pageCount) {
         <div class="totals">
           <div><span>${T('rExpenses')}</span><span>${m2(d.expenses)}</span></div>
           <div class="ln"><span>${T('rAmount')}</span><span>${m2(d.amount)}</span></div>
-          <div><span>${T('rAdvance')}</span><span>${m2(0)}</span></div>
-          <div class="ln big"><span>${T('rNet')}</span><b>${m2(d.amount)}</b></div>
+          <div><span>${T('rAdvance')}</span><span>${d.advance > 0.009 ? '-' + m2(d.advance) : m2(0)}</span></div>
+          ${Math.abs(d.roundOff) >= 0.005 ? `<div><span>${esc(t.rRound || 'राउंड ऑफ')}</span><span>${signed2(d.roundOff)}</span></div>` : ''}
+          <div class="ln big"><span>${T('rNet')}</span><b>${m2(d.netPay)}</b></div>
         </div>
       </div>`
     : ''
@@ -170,6 +174,11 @@ export function farmerBillPages(data) {
   const gross = sum('gross_amount')
 
   const t = mergeBillTexts('farmer', data?.texts)
+  // same as the app: Net = Amount − Advance, paid in whole rupees (round off shown)
+  const amount = gross - expenses
+  const advance = n(b.advance_amount)
+  const exact = Math.round((amount - advance) * 100) / 100
+  const netPay = Math.round(exact)
   const d = {
     line1: t.header1 || md.line1 || md.name || '',
     line2: t.header2 || md.line2 || '',
@@ -188,7 +197,10 @@ export function farmerBillPages(data) {
     other: Math.max(0, expenses - utrai - mapai - hamali),
     expenses,
     gross,
-    amount: gross - expenses,
+    amount,
+    advance,
+    roundOff: Math.round((netPay - exact) * 100) / 100,
+    netPay,
     totalBags: lines.reduce((s, l) => s + n(l.number_of_bags), 0),
     totalLoose: sum('chungad_weight_kg'),
     totalQtl: sum('total_weight_quintal'),
