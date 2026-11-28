@@ -200,3 +200,8 @@ export const fetchBuyerToken = (token, number, date) =>
 
 /** My buyer bills of a period (print data). from/to null = everything */
 export const fetchBuyerExport = (token, from, to) => call('buyer_web_export', { p_token: token, p_from: from || null, p_to: to || null })
+
+// ----------------------------------------------------------------- news
+/** News of the mandis of my linked accounts (same as the app shows traders):
+ *  [{ mandi_id, mandi_name, items: [{ id, body, style: 'ticker'|'banner' }] }] — only mandis with news */
+export const fetchTraderNews = (token) => call('trader_web_news', { p_token: token }).then((d) => d || [])

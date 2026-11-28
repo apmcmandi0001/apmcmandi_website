@@ -16,7 +16,10 @@ import {
   fetchBuyerBills,
   fetchBuyerUnbilled,
   fetchBuyerCess,
+  fetchBuyerExport,
 } from '../trader/traderApi'
+import { printBuyerBills } from '../trader/buyerBillPrint'
+import NewsStrip from './NewsStrip'
 import { BillsView, BROKER_TEXT } from './BrokerPortal'
 import BrokerHome from './BrokerHome'
 import BuyerHome from './BuyerHome'
@@ -392,7 +395,7 @@ export default function TraderPortal() {
       />
     )
   } else {
-    body = <AccountsView T={T} session={session} onOpen={setOpened} onLogout={logout} onExpired={expired} />
+    body = <AccountsView T={T} lang={lang} session={session} onOpen={setOpened} onLogout={logout} onExpired={expired} />
   }
 
   return (
@@ -533,7 +536,7 @@ function PhoneLogin({ T, lang, onLogin }) {
 }
 
 // ================================================================ 2. my accounts
-function AccountsView({ T, session, onOpen, onLogout, onExpired }) {
+function AccountsView({ T, lang, session, onOpen, onLogout, onExpired }) {
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState('')
@@ -646,6 +649,8 @@ function AccountsView({ T, session, onOpen, onLogout, onExpired }) {
           {T.logout}
         </button>
       </div>
+
+      <NewsStrip token={session.token} lang={lang} />
 
       {msg && <div className="bp-error">{msg}</div>}
 
@@ -903,7 +908,7 @@ function BuyerBills({ T, lang, acc, onExpired }) {
                 <button type="button" className="bp-row bp-group-head" onClick={() => setOpen(open === b.id ? null : b.id)}>
                   <div className="bp-row-main">
                     <div className="bp-row-no">
-                      {T.billNo} {b.bill_no}
+                      {T.billNo} {b.bill_code || b.bill_no}
                     </div>
                     <div className="bp-row-who">
                       {T.brokerName}: {b.broker_name}
@@ -954,7 +959,7 @@ function BuyerBills({ T, lang, acc, onExpired }) {
                     </div>
                     <div className="bp-group-foot">
                       <span />
-                      <button type="button" className="bp-btn" onClick={() => printBuyerBill(T, lang, acc, b)}>
+                      <button type="button" className="bp-btn" onClick={() => printBillPaper(T, lang, acc, b, onExpired)}>
                         {T.print}
                       </button>
                     </div>
@@ -1196,7 +1201,35 @@ function BuyerCess({ T, lang, acc, onExpired }) {
 }
 
 // ================================================================ print one buyer bill
-function printBuyerBill(T, lang, acc, b) {
+/**
+ * Prints the bill exactly as the broker printed it (same paper as the app, with
+ * UP-B001 numbers). The window is opened first (on the click) so it is not
+ * blocked as a pop-up, then filled. Falls back to the simple print below.
+ */
+async function printBillPaper(T, lang, acc, b, onExpired) {
+  const w = window.open('', '_blank', 'width=800,height=900')
+  if (!w) return
+  w.document.write('<p style="font-family:system-ui;padding:24px">…</p>')
+  try {
+    const day = String(b.bill_date || '').slice(0, 10)
+    const d = await fetchBuyerExport(acc.token, day, day)
+    const one = (d?.buyer_bills || []).find((x) => String(x?.bill?.id) === String(b.id))
+    if (one) {
+      printBuyerBills([one], w, 'Buyer_Bill_' + (b.bill_code || b.bill_no))
+      return
+    }
+  } catch (e) {
+    if (e?.message === 'SESSION_EXPIRED') {
+      w.close()
+      onExpired()
+      return
+    }
+  }
+  printBuyerBill(T, lang, acc, b, w)
+}
+
+/** simple print (used only if the bill paper could not be loaded) */
+function printBuyerBill(T, lang, acc, b, win) {
   const esc = (v) =>
     String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch])
   const rows = (b.items || [])
@@ -1217,7 +1250,7 @@ function printBuyerBill(T, lang, acc, b) {
     .tot .g{border-top:1px solid #333;font-weight:700;margin-top:4px;padding-top:6px}
   </style></head><body>
   <h1>${esc(acc.mandi_name || '')}</h1>
-  <div class="m">${esc(T.billNo)} <b>${esc(b.bill_no)}</b> · ${esc(prettyDate(b.bill_date, lang))}</div>
+  <div class="m">${esc(T.billNo)} <b>${esc(b.bill_code || b.bill_no)}</b> · ${esc(prettyDate(b.bill_date, lang))}</div>
   <div class="m">${esc(T.brokerName)}: <b>${esc(b.broker_name)}</b> · ${esc(T.buyer)}: <b>${esc(acc.name)}</b></div>
   <table><thead><tr><th>${esc(T.token)}</th><th>Farmer</th><th>Crop</th><th class="n">${esc(T.bags)}</th>
   <th class="n">${esc(T.quintal)}</th><th class="n">Rate</th><th class="n">${esc(T.gross)}</th></tr></thead><tbody>${rows}</tbody></table>
@@ -1229,7 +1262,7 @@ function printBuyerBill(T, lang, acc, b) {
   </div>
   <script>window.onload=function(){window.print()}</script>
   </body></html>`
-  const w = window.open('', '_blank', 'width=900,height=900')
+  const w = win || window.open('', '_blank', 'width=900,height=900')
   if (!w) return
   w.document.open()
   w.document.write(html)
