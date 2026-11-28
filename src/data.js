@@ -1,8 +1,16 @@
 import { createClient } from '@supabase/supabase-js'
-import { supabaseConfig } from './config'
 
-export const supabase =
-  supabaseConfig.url && supabaseConfig.anonKey ? createClient(supabaseConfig.url, supabaseConfig.anonKey) : null
+// -----------------------------------------------------------------------------
+// DigiMandi API — our own server (api.digimandiconnect.com), the SAME one the
+// app and the admin panel use. Written here on purpose (not from Amplify's
+// settings), so the website can never point to the old database again.
+// API_KEY = the PUBLIC "anon" key — copy it from the admin panel's
+// src/supabaseClient.js. Never put the "service" key here.
+// -----------------------------------------------------------------------------
+const API_URL = 'https://api.digimandiconnect.com'
+const API_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF0ZWZvaXdhYWRsam1vaWp2cnJiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY0NTY2NTksImV4cCI6MjEwMjAzMjY1OX0.1R7REtXhct1CS8TD92KYwCdjsqsSqVXxH4o1kSXLcTY'
+
+export const supabase = API_URL && API_KEY && !API_KEY.startsWith('PASTE_') ? createClient(API_URL, API_KEY) : null
 
 const today = () => new Date().toISOString().slice(0, 10)
 
