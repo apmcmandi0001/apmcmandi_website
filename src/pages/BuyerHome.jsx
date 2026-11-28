@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { inr, prettyDate } from '../data'
 import { fetchBuyerDashboard, fetchBuyerToken } from '../trader/traderApi'
 import ExportBills from './ExportBills'
+import OtaBill from './OtaBill'
 import './BrokerPortal.css'
 import './BrokerHome.css'
 import './FarmerBill.css'
@@ -12,7 +13,8 @@ import './FarmerBill.css'
 //   (bills from brokers, not billed yet, CESS, export) · KPIs · daily trend ·
 //   commodity report (my rate vs mandi rate) · brokers (drill-down) ·
 //   mandi market rates · recent purchases
-//   Live card (top): today's mandi auctions — crop · est. qtl · ₹/q, refreshed every minute
+//   Live card (top): today's mandi auctions — crop · est. qtl · ₹/q (weighted by est. qtl), every minute
+//   Ota Bill tile → OtaBill page (day-wise, commodity-wise, A5 print)
 // renderBills(tab, back) shows the bills screens (they live in TraderPortal).
 // =============================================================================
 
@@ -42,6 +44,8 @@ const TEXT = {
     cessSub: 'Paid / unpaid',
     export: 'Export',
     exportSub: 'Excel / PDF',
+    ota: 'Ota Bill',
+    otaSub: 'Day-wise, print',
     purchase: 'Purchase value',
     lots: 'lots',
     qty: 'Quantity weighed',
@@ -115,6 +119,8 @@ const TEXT = {
     cessSub: 'भुगतान / बाकी',
     export: 'एक्सपोर्ट',
     exportSub: 'Excel / PDF',
+    ota: 'ओटा बिल',
+    otaSub: 'दिन अनुसार, प्रिंट',
     purchase: 'कुल खरीद',
     lots: 'लॉट',
     qty: 'तौला गया वजन',
@@ -188,6 +194,8 @@ const TEXT = {
     cessSub: 'भरले / बाकी',
     export: 'एक्सपोर्ट',
     exportSub: 'Excel / PDF',
+    ota: 'ओटा बिल',
+    otaSub: 'दिवसानुसार, प्रिंट',
     purchase: 'एकूण खरेदी',
     lots: 'लॉट',
     qty: 'तोललेले वजन',
@@ -356,6 +364,7 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
   // ---- sub screens
   if (['bills', 'unbilled', 'cess'].includes(view.name)) return renderBills(view.name, home)
   if (view.name === 'export') return <ExportBills buyer lang={lang} acc={acc} onBack={home} onExpired={expired} />
+  if (view.name === 'ota') return <OtaBill lang={lang} acc={acc} onBack={home} onExpired={expired} />
   if (view.name === 'token')
     return <LotDetail T={T} lang={lang} acc={acc} number={view.number} date={view.date} onBack={() => setView(view.from || { name: 'home' })} onExpired={expired} />
   if (view.name === 'lots')
@@ -423,6 +432,7 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
             badge: num(data?.unbilled?.count),
           },
           { k: 'cess', icon: '🏛', title: T.cess, sub: T.cessSub },
+          { k: 'ota', icon: '📋', title: T.ota, sub: T.otaSub },
           { k: 'export', icon: '⬇', title: T.export, sub: T.exportSub },
         ].map((t) => (
           <button key={t.k} type="button" className={'bh-tile by-tile-' + t.k} onClick={() => setView({ name: t.k })}>
@@ -468,7 +478,7 @@ function LiveCard({ T, rows }) {
           <span className="bp-muted">
             {T.est} {qtl(m.est)} {T.qtl}
           </span>
-          <b style={{ minWidth: 90, textAlign: 'right' }}>{inr(Math.round(num(m.avg_rate)))}/q</b>
+          <b style={{ minWidth: 90, textAlign: 'right' }}>{inr(Math.round(num(m.est_rate ?? m.avg_rate)))}/q</b>
         </div>
       ))}
     </div>
