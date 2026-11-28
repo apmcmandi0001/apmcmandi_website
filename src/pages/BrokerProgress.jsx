@@ -8,6 +8,7 @@ import './BrokerExtra.css'
 //   pick a date → every token of mine on that date with its stage
 //   Entry → Auction → Weight → Farmer bill.  Weighed tokens get a
 //   "Make farmer bill" button.  Banner shows how many tokens are in the Bin.
+//   Village of the farmer is shown small at the top right ('-' if not written).
 // =============================================================================
 
 const TEXT = {
@@ -200,7 +201,12 @@ export default function BrokerProgress({ lang, acc, initialDate, onBack, onExpir
                     {t.commodity_name} · {t.vehicle_number || '-'}
                   </small>
                 </span>
-                <span className={`bx-badge st-${t.stage}`}>{T[t.stage]}</span>
+                <span style={{ display: 'grid', justifyItems: 'end', gap: 3 }}>
+                  <small className="bp-muted" style={{ fontSize: 11, maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    📍 {String(t.village || '').trim() || '-'}
+                  </small>
+                  <span className={`bx-badge st-${t.stage}`}>{T[t.stage]}</span>
+                </span>
               </button>
 
               <Steps T={T} stage={t.stage} />
