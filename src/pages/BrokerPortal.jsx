@@ -466,7 +466,9 @@ export function BillsView({ T, lang, session, onLogout, onBack, backLabel, initi
 }
 
 function BillRow({ T, lang, kind, r, onPrint }) {
-  const no = kind === 'transfer' ? r.transfer_no : r.bill_no
+  // broker's own serial (UP005 / UP-B001) when the bill has one, else the old number
+  const code = kind === 'transfer' ? null : r.bill_code
+  const no = kind === 'transfer' ? r.transfer_no : code || r.bill_no
   const date = kind === 'transfer' ? r.transfer_date : r.bill_date
 
   let who = ''
@@ -490,7 +492,7 @@ function BillRow({ T, lang, kind, r, onPrint }) {
       <div className="bp-row-main">
         <div className="bp-row-no">
           {T.billNo} {no}
-          {r.fy ? <span className="bp-fy"> / {r.fy}</span> : null}
+          {r.fy && !code ? <span className="bp-fy"> / {r.fy}</span> : null}
         </div>
         <div className="bp-row-who">{who || '-'}</div>
         <div className="bp-muted bp-small">
