@@ -1,0 +1,73 @@
+/* Bin (Nov 2026): Token-progress look + dates. Uses BrokerExtra.css pieces. */
+
+.bn-sum {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--bp-line, #dbe7ea);
+  border-radius: 14px;
+  background: #fff;
+  display: grid;
+  gap: 10px;
+}
+.bn-sum .bx-chips {
+  margin-bottom: 0;
+}
+.bn-count {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.bn-count span {
+  color: var(--bp-muted, #5b7078);
+  font-weight: 700;
+  font-size: 14px;
+}
+.bn-count b {
+  font-size: 26px;
+  font-weight: 900;
+  color: #b91c1c;
+}
+.bn-range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.bn-range label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--bp-muted, #5b7078);
+}
+
+/* one token card */
+.bn-tok {
+  border: 1px solid #fecaca;
+  border-left: 4px solid #ef4444;
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: #fff;
+}
+.bn-tok-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.bx-step.missed {
+  color: #b91c1c;
+}
+.bx-step.missed i {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #fff;
+}
+.bn-red {
+  background: #fee2e2 !important;
+  color: #b91c1c !important;
+}
+.bn-contact {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #b91c1c;
+}
