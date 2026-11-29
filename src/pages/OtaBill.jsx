@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { prettyDate } from '../data'
+import { prettyDate, supabase } from '../data'
 import { fetchBuyerDashboard } from '../trader/traderApi'
 import { otaBlocks, printOtaBill } from '../trader/otaBillPrint'
 import './BrokerExtra.css'
@@ -11,6 +11,9 @@ import './BrokerExtra.css'
 //   Only weighed lots (they have the Ota No. and real weight). Cancelled are left out.
 //   Broker = the broker who bills me (the receiving broker when transferred).
 //   View / Print → A5 standing print window ("Save as PDF" also works)
+//   Nov 2026: + Bags (नग) and Chungad (kg) of each lot, from the weight slip
+//   (buyer_web_ota_extra — web_ota_bags_chungad.sql). If that call fails the
+//   bill still opens, only those two columns stay empty.
 // =============================================================================
 
 const TEXT = {
@@ -21,6 +24,8 @@ const TEXT = {
     ota: 'Ota',
     broker: 'Broker',
     rate: 'Rate',
+    bags: 'Bags',
+    chungad: 'Chungad',
     total: 'Total',
     avg: 'avg',
     allCrops: 'All crops',
@@ -40,6 +45,8 @@ const TEXT = {
     ota: 'ओटा',
     broker: 'दलाल',
     rate: 'भाव',
+    bags: 'नग',
+    chungad: 'चुंगड',
     total: 'कुल',
     avg: 'औसत',
     allCrops: 'सब फसल',
@@ -59,6 +66,8 @@ const TEXT = {
     ota: 'ओटा',
     broker: 'अडत्या',
     rate: 'भाव',
+    bags: 'नग',
+    chungad: 'चुंगड',
     total: 'एकूण',
     avg: 'सरासरी',
     allCrops: 'सर्व पिके',
@@ -87,6 +96,21 @@ const dmy = (s) => {
 }
 const num = (v) => Number(v) || 0
 const rate = (r) => (num(r) === Math.round(num(r)) ? String(Math.round(num(r))) : num(r).toFixed(2))
+const kg = (v) => (v == null || v === '' ? '-' : num(v) === Math.round(num(v)) ? String(Math.round(num(v))) : num(v).toFixed(2))
+
+/** token_id → { bags, chungad } for the day (empty map if the call fails) */
+async function loadBagsChungad(token, day) {
+  try {
+    if (!supabase) return {}
+    const { data, error } = await supabase.rpc('buyer_web_ota_extra', { p_token: token, p_date: day })
+    if (error || !data?.ok) return {}
+    const map = {}
+    for (const x of data.lots || []) map[x.token_id] = { bags: x.bags, chungad: x.chungad }
+    return map
+  } catch {
+    return {}
+  }
+}
 
 export default function OtaBill({ lang, acc, onBack, onExpired }) {
   const T = TEXT[lang] || TEXT.en
@@ -102,8 +126,8 @@ export default function OtaBill({ lang, acc, onBack, onExpired }) {
     let alive = true
     setLoading(true)
     setMsg('')
-    fetchBuyerDashboard(acc.token, day, day)
-      .then((d) => {
+    Promise.all([fetchBuyerDashboard(acc.token, day, day), loadBagsChungad(acc.token, day)])
+      .then(([d, extra]) => {
         if (!alive) return
         if (!d?.ok) return setMsg(T.load)
         if (d.me) setBuyer(d.me)
@@ -111,13 +135,18 @@ export default function OtaBill({ lang, acc, onBack, onExpired }) {
           (l) => String(l.token_date).slice(0, 10) === day && !['cancelled', 'expired'].includes(String(l.token_status || '')),
         )
         const weighed = lots.filter((l) => l.actual_quintal != null)
-        const out = weighed.map((l) => ({
-          ota: l.ota_no ?? null,
-          crop: l.commodity_name || '-',
-          broker: l.broker_name || '-',
-          qtl: num(l.actual_quintal),
-          rate: num(l.rate_per_quintal),
-        }))
+        const out = weighed.map((l) => {
+          const x = extra[l.token_id] || {}
+          return {
+            ota: l.ota_no ?? null,
+            crop: l.commodity_name || '-',
+            broker: l.broker_name || '-',
+            bags: x.bags ?? l.number_of_bags ?? null,
+            chungad: x.chungad ?? null,
+            qtl: num(l.actual_quintal),
+            rate: num(l.rate_per_quintal),
+          }
+        })
         // by Ota No. (no Ota No. at the end)
         out.sort((x, y) => (x.ota == null ? 1 : 0) - (y.ota == null ? 1 : 0) || num(x.ota) - num(y.ota))
         setLines(out)
@@ -137,7 +166,8 @@ export default function OtaBill({ lang, acc, onBack, onExpired }) {
 
   const blocks = otaBlocks(lines)
   const totalQ = lines.reduce((s, l) => s + l.qtl, 0)
-  const grid = { display: 'grid', gridTemplateColumns: '56px 1fr 80px 70px', gap: 6, padding: '7px 12px', alignItems: 'center' }
+  const grid = { display: 'grid', gridTemplateColumns: '40px 1fr 40px 54px 62px 52px', gap: 6, padding: '7px 10px', alignItems: 'center' }
+  const right = { textAlign: 'right' }
 
   return (
     <div className="bp-card">
@@ -180,15 +210,19 @@ export default function OtaBill({ lang, acc, onBack, onExpired }) {
               <div className="bp-muted" style={{ ...grid, background: 'var(--bp-soft, #ecfeff)', fontSize: 12.5, fontWeight: 800 }}>
                 <span>{T.ota}</span>
                 <span>{T.broker}</span>
-                <span style={{ textAlign: 'right' }}>qtl</span>
-                <span style={{ textAlign: 'right' }}>{T.rate}</span>
+                <span style={right}>{T.bags}</span>
+                <span style={right}>{T.chungad}</span>
+                <span style={right}>qtl</span>
+                <span style={right}>{T.rate}</span>
               </div>
               {b.lines.map((l, i) => (
                 <div key={i} style={{ ...grid, borderTop: '1px solid var(--bp-line, #e5eef0)', fontSize: 14 }}>
                   <span>{l.ota ?? '-'}</span>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.broker}</span>
-                  <span style={{ textAlign: 'right' }}>{l.qtl.toFixed(2)}</span>
-                  <span style={{ textAlign: 'right' }}>{rate(l.rate)}</span>
+                  <span style={right}>{kg(l.bags)}</span>
+                  <span style={right}>{kg(l.chungad)}</span>
+                  <span style={right}>{l.qtl.toFixed(2)}</span>
+                  <span style={right}>{rate(l.rate)}</span>
                 </div>
               ))}
               <div style={{ ...grid, borderTop: '1.5px solid var(--bp-line, #cfdfe3)', fontSize: 14, fontWeight: 900 }}>
@@ -196,8 +230,10 @@ export default function OtaBill({ lang, acc, onBack, onExpired }) {
                 <span>
                   {T.total} ({b.lines.length}) · {T.avg}
                 </span>
-                <span style={{ textAlign: 'right' }}>{b.qtl.toFixed(2)}</span>
-                <span style={{ textAlign: 'right' }}>{rate(Math.round(b.avg))}</span>
+                <span style={right}>{kg(b.bags)}</span>
+                <span style={right}>{kg(b.chungad)}</span>
+                <span style={right}>{b.qtl.toFixed(2)}</span>
+                <span style={right}>{rate(Math.round(b.avg))}</span>
               </div>
             </div>
           ))}
