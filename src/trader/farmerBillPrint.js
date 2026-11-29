@@ -207,6 +207,8 @@ export function farmerBillPages(data) {
     totalBags: lines.reduce((s, l) => s + n(l.number_of_bags), 0),
     totalLoose: sum('chungad_weight_kg'),
     totalQtl: sum('total_weight_quintal'),
+    // token number(s) of this bill — \field{token_no} in the design (top right), same as the app
+    tokens: [...new Set(lines.map((l) => l.token_number).filter((x) => x !== null && x !== undefined && x !== ''))].join(', '),
   }
 
   if (isDesign(data?.design)) return designPages(data.design, designValues(d, t, firm), designLines(lines), t.continued || 'पुढे चालू ...')
@@ -231,6 +233,7 @@ function designValues(d, t, firm) {
     broker_line: d.brokerLine,
     broker_firm: firm,
     patti_no: d.pattiNo,
+    token_no: d.tokens,
     bill_date: d.date,
     farmer_name: d.farmer,
     village: d.village,
@@ -263,7 +266,7 @@ const designLines = (lines) =>
     weight_qtl: n(r.total_weight_quintal).toFixed(2),
     rate: n(r.rate_per_quintal) === Math.round(n(r.rate_per_quintal)) ? String(Math.round(n(r.rate_per_quintal))) : m2(r.rate_per_quintal),
     gross: m2(r.gross_amount),
-    token_no: '',
+    token_no: r.token_number == null ? '' : String(r.token_number),
   }))
 
 /** Whole html page for many bills. print = add the Print bar and open the print box. */
