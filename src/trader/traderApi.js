@@ -212,4 +212,8 @@ export const fetchBuyerCancelled = (token, from, to) =>
   call('buyer_web_cancelled', { p_token: token, p_from: from || null, p_to: to || null }).then((d) => d || [])
 
 /** Purchase Report: { ok, buyer, mandi, address, rows: [one per weighed token] } */
-export const fetchBuyerPurchase = (token, from, to) => call('buyer_web_purchase', { p_token: token, p_from: from, p_to: to }) 
+export const fetchBuyerPurchase = (token, from, to) => call('buyer_web_purchase', { p_token: token, p_from: from, p_to: to })
+
+/** Approval (Nov 2026): helpers' Approve / Deny on my lots of these dates → [{ token_id, decision, reason, by, at }] */
+export const fetchBuyerApprovals = (token, from, to) =>
+  call('buyer_web_token_approvals', { p_token: token, p_from: from, p_to: to }).then((d) => d || [])

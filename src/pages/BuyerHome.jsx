@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { inr, prettyDate } from '../data'
-import { fetchBuyerDashboard, fetchBuyerToken } from '../trader/traderApi'
+import { fetchBuyerDashboard, fetchBuyerToken, fetchBuyerApprovals } from '../trader/traderApi'
 import ExportBills from './ExportBills'
 import OtaBill from './OtaBill'
 import BuyerPurchase from './BuyerPurchase'
@@ -18,6 +18,8 @@ import './FarmerBill.css'
 //   Live card (top): today's mandi auctions — crop · est. qtl · ₹/q (weighted by est. qtl), every minute
 //   Ota Bill tile → OtaBill page (day-wise, commodity-wise, A5 print)
 //   Purchase Report tile (A4 register PDF) · Cancelled tokens tile
+//   (Nov 2026) Approval: the buyer's helpers Approve ✓ / Deny ✗ each weighed lot in the app
+//   → a card with the counts (tap = the lots, denied first) and a line under each lot. Same as the app.
 // renderBills(tab, back) shows the bills screens (they live in TraderPortal).
 // =============================================================================
 
@@ -55,6 +57,12 @@ const TEXT = {
     cancelledSub: 'Refused / deleted',
     purchase: 'Purchase value',
     lots: 'lots',
+    approval: 'Weighing approval',
+    approvalSub: 'Your helpers checked the weighing — tap to see each lot',
+    approved: 'Approved',
+    denied: 'Denied',
+    waiting: 'Waiting',
+    notChecked: 'Not checked yet',
     qty: 'Quantity weighed',
     est: 'Est.',
     avg: 'Average rate',
@@ -134,6 +142,12 @@ const TEXT = {
     cancelledSub: 'मना / हटाए गए',
     purchase: 'कुल खरीद',
     lots: 'लॉट',
+    approval: 'माप मंजुरी',
+    approvalSub: 'आपके मुनीम ने तौल जांचा — हर लॉट देखने के लिए दबाएं',
+    approved: 'मंजूर',
+    denied: 'नकार',
+    waiting: 'बाकी',
+    notChecked: 'अभी जांच बाकी',
     qty: 'तौला गया वजन',
     est: 'अनुमानित',
     avg: 'औसत भाव',
@@ -213,6 +227,12 @@ const TEXT = {
     cancelledSub: 'नाकारले / काढले',
     purchase: 'एकूण खरेदी',
     lots: 'लॉट',
+    approval: 'माप मंजुरी',
+    approvalSub: 'तुमच्या मुनीमने वजन तपासले — प्रत्येक लॉट पाहण्यासाठी दाबा',
+    approved: 'मंजूर',
+    denied: 'नकार',
+    waiting: 'बाकी',
+    notChecked: 'अजून तपासणी बाकी',
     qty: 'तोललेले वजन',
     est: 'अंदाजे',
     avg: 'सरासरी भाव',
@@ -341,6 +361,7 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
   const [reload, setReload] = useState(0)
   const [view, setView] = useState(() => first?.view || { name: 'home' })
   const [live, setLive] = useState([]) // today's mandi auctions by crop
+  const [approvals, setApprovals] = useState({}) // token_id → { decision, reason, by, at }
 
   useEffect(() => {
     // a list of lots is not kept (it can be big) → Refresh opens the dashboard there
@@ -395,6 +416,17 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [acc.token, from, to, reload])
 
+  // helpers' Approve / Deny on my lots of these dates (nothing yet → empty, no error shown)
+  useEffect(() => {
+    let alive = true
+    fetchBuyerApprovals(acc.token, from, to)
+      .then((rows) => alive && setApprovals(Object.fromEntries(rows.map((r) => [r.token_id, r]))))
+      .catch(() => alive && setApprovals({}))
+    return () => {
+      alive = false
+    }
+  }, [acc.token, from, to, reload])
+
   function choose(p) {
     setPeriod(p)
     if (p === 'custom') return
@@ -421,13 +453,16 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
         lang={lang}
         title={view.title}
         lots={view.lots}
+        approval={!!view.approval}
         onBack={() => setView({ name: 'home' })}
         onOpen={(l) => setView({ name: 'token', number: l.token_number, date: l.token_date, from: view })}
       />
     )
 
   const allLots = data?.lots || []
-  const lots = allLots.filter((l) => l.token_date >= from && l.token_date <= to)
+  const lots = allLots
+    .filter((l) => l.token_date >= from && l.token_date <= to)
+    .map((l) => (approvals[l.token_id] ? { ...l, approval: approvals[l.token_id] } : l))
 
   return (
     <div className="bh">
@@ -740,6 +775,8 @@ function Body({ T, lang, data, lots, allLots, from, to, setView, pickDay }) {
         </div>
       </div>
 
+      <ApprovalCard T={T} lots={lots} setView={setView} />
+
       <Market T={T} data={data} />
 
       {/* recent purchases */}
@@ -815,7 +852,66 @@ function Market({ T, data }) {
   )
 }
 
-function LotRows({ T, lang, lots, onOpen }) {
+// ------------------------------------------------------------------ approval (Nov 2026)
+const apTime = (iso) => {
+  const d = iso ? new Date(iso) : null
+  return d && !isNaN(d) ? d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : ''
+}
+
+/** ✓ Approved · Ramesh 2:15 pm  /  ✗ Denied · Ramesh 2:15 pm — weight less  /  ⏳ Not checked yet */
+function ApprovalLine({ T, a, showWaiting = false }) {
+  if (!a) return showWaiting ? <div className="bp-small" style={{ color: '#b45309', fontWeight: 700 }}>⏳ {T.notChecked}</div> : null
+  const ok = a.decision === 'approved'
+  return (
+    <div className="bp-small" style={{ color: ok ? '#15803d' : '#b91c1c', fontWeight: 700 }}>
+      {ok ? '✓' : '✗'} {ok ? T.approved : T.denied} · {a.by || ''} {apTime(a.at)}
+      {!ok && a.reason ? ` — ${a.reason}` : ''}
+    </div>
+  )
+}
+
+/** "माप मंजुरी" card — shows only when a helper has checked something in these dates */
+function ApprovalCard({ T, lots, setView }) {
+  const weighed = lots.filter((l) => num(l.actual_quintal) > 0)
+  if (!weighed.some((l) => l.approval)) return null
+  const ok = weighed.filter((l) => l.approval?.decision === 'approved').length
+  const no = weighed.filter((l) => l.approval?.decision === 'denied').length
+  const wait = weighed.length - ok - no
+  // denied first, then waiting, then approved
+  const rank = (l) => (l.approval?.decision === 'denied' ? 0 : l.approval ? 2 : 1)
+  const sorted = [...weighed].sort((a, b) => rank(a) - rank(b) || String(b.token_date).localeCompare(String(a.token_date)) || b.token_number - a.token_number)
+  const part = (icon, n, label, color) => (
+    <div style={{ flex: 1, textAlign: 'center' }}>
+      <div style={{ fontSize: 22, fontWeight: 900, color }}>
+        {icon} {n}
+      </div>
+      <div className="bp-muted bp-small">{label}</div>
+    </div>
+  )
+  return (
+    <button
+      type="button"
+      className="bp-card"
+      style={{ width: '100%', textAlign: 'left', cursor: 'pointer', border: '1.5px solid #f9a8d4', font: 'inherit' }}
+      onClick={() => setView({ name: 'lots', title: T.approval, lots: sorted, approval: true })}
+    >
+      <div className="bh-section by-sec-row">
+        <span>✅ {T.approval}</span>
+        <span className="bp-muted">›</span>
+      </div>
+      <div className="bp-muted bp-small" style={{ marginBottom: 10 }}>
+        {T.approvalSub}
+      </div>
+      <div style={{ display: 'flex', gap: 8 }}>
+        {part('✓', ok, T.approved, '#15803d')}
+        {part('✗', no, T.denied, '#b91c1c')}
+        {part('⏳', wait, T.waiting, '#b45309')}
+      </div>
+    </button>
+  )
+}
+
+function LotRows({ T, lang, lots, onOpen, showWaiting = false }) {
   return (
     <div className="bp-list">
       {lots.map((l) => {
@@ -834,6 +930,7 @@ function LotRows({ T, lang, lots, onOpen }) {
                 {weighed ? `${qtl(l.actual_quintal)} ${T.qtl}` : `⏳ ${T.notWeighed} (${T.est} ${qtl(l.estimated_quantity)})`} × {inr(l.rate_per_quintal)}
                 {l.quality_mark ? ` · ${T.mark} ${l.quality_mark}` : ''}
               </div>
+              {weighed && <ApprovalLine T={T} a={l.approval} showWaiting={showWaiting} />}
             </div>
             <div className="bp-row-amt">{weighed ? inr(num(l.actual_quintal) * num(l.rate_per_quintal)) : '⏳'}</div>
           </button>
@@ -843,7 +940,7 @@ function LotRows({ T, lang, lots, onOpen }) {
   )
 }
 
-function LotList({ T, lang, title, lots, onBack, onOpen }) {
+function LotList({ T, lang, title, lots, onBack, onOpen, approval = false }) {
   const a = agg(lots)
   return (
     <div className="bp-card">
@@ -859,7 +956,7 @@ function LotList({ T, lang, title, lots, onBack, onOpen }) {
           {T.backHome}
         </button>
       </div>
-      <LotRows T={T} lang={lang} lots={lots} onOpen={onOpen} />
+      <LotRows T={T} lang={lang} lots={lots} onOpen={onOpen} showWaiting={approval} />
     </div>
   )
 }
