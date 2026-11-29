@@ -52,8 +52,8 @@ export function designPages(layout, values, lines, continued) {
         const x = n(it.x)
         const y = n(it.y)
         const th = Math.max(0.1, n(it.thick) > 0 ? n(it.thick) : 0.3)
-        if (it.kind === 'line') out += `<div style="position:absolute;left:${x}mm;top:${y - th / 2}mm;width:${n(it.w)}mm;height:${th}mm;background:#000"></div>`
-        else if (it.kind === 'vline') out += `<div style="position:absolute;left:${x - th / 2}mm;top:${y}mm;width:${th}mm;height:${n(it.h)}mm;background:#000"></div>`
+        if (it.kind === 'line') out += `<div style="position:absolute;left:${x}mm;top:${y - th / 2}mm;width:${n(it.w)}mm;height:0;border-top:${th}mm solid #000"></div>`
+        else if (it.kind === 'vline') out += `<div style="position:absolute;left:${x - th / 2}mm;top:${y}mm;width:0;height:${n(it.h)}mm;border-left:${th}mm solid #000"></div>`
         else if (it.kind === 'box')
           out += `<div style="position:absolute;left:${x}mm;top:${y}mm;width:${n(it.w)}mm;height:${n(it.h)}mm;border:${th}mm solid #000;box-sizing:border-box"></div>`
         else if (it.kind === 'field') out += text(it, v[it.field] ?? '', y)
@@ -83,13 +83,15 @@ export const designStyle = (layout, dw = 148, dh = 210) => {
     .dpg { position: relative; overflow: hidden; background: #fff; margin: 0 auto 8mm; page-break-after: always;
            font-family: 'Noto Sans Devanagari', system-ui, sans-serif; color: #000; }
     .dpg:last-child { page-break-after: auto; }
+    .dpg, .dpg * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     @media print { .dpg { margin: 0; } }
   `
 }
 
-/** thin black line (x … x + len at height y) */
+/** thin black line (x … x + len at height y). Drawn as a BORDER, not a background:
+ *  Chrome does not print backgrounds unless "Background graphics" is ticked */
 export const hLine = (x, y, len, th) =>
-  `<div style="position:absolute;left:${x}mm;top:${y - th / 2}mm;width:${len}mm;height:${th}mm;background:#000"></div>`
+  `<div style="position:absolute;left:${x}mm;top:${y - th / 2}mm;width:${len}mm;height:0;border-top:${th}mm solid #000"></div>`
 
 /** the fixed items of a design (lines, boxes, texts, \\field) with these values */
 export function designItems(layout, values) {
@@ -100,7 +102,7 @@ export function designItems(layout, values) {
     const y = n(it.y)
     const th = Math.max(0.1, n(it.thick) > 0 ? n(it.thick) : 0.3)
     if (it.kind === 'line') out += hLine(x, y, n(it.w), th)
-    else if (it.kind === 'vline') out += `<div style="position:absolute;left:${x - th / 2}mm;top:${y}mm;width:${th}mm;height:${n(it.h)}mm;background:#000"></div>`
+    else if (it.kind === 'vline') out += `<div style="position:absolute;left:${x - th / 2}mm;top:${y}mm;width:0;height:${n(it.h)}mm;border-left:${th}mm solid #000"></div>`
     else if (it.kind === 'box')
       out += `<div style="position:absolute;left:${x}mm;top:${y}mm;width:${n(it.w)}mm;height:${n(it.h)}mm;border:${th}mm solid #000;box-sizing:border-box"></div>`
     else if (it.kind === 'field') out += text(it, values[it.field] ?? '', y)
