@@ -86,9 +86,7 @@ export const removePending = (token, pendingId) =>
 export const fetchUnbilledBuyerItems = (token) =>
   call('broker_web_pending', { p_token: token, p_kind: 'buyer' }).then((d) => d || [])
 
-/** Makes ONE bill for all unbilled items of a buyer. tokenIds = the items shown on screen.
- *  applyTds = true → 2% of brokerage is cut (the "Cut TDS" switch).
- *  Returns print data, or { ok:false, error:'changed' } when new items came in. */
+/** Makes ONE bill for all unbilled items of a buyer (old screen — kept so nothing else breaks) */
 export const makeBuyerBill = (token, buyerId, brokeragePercent, tokenIds, applyTds = false) =>
   call('broker_web_make_buyer_bill', {
     p_token: token,
@@ -97,6 +95,28 @@ export const makeBuyerBill = (token, buyerId, brokeragePercent, tokenIds, applyT
     p_token_ids: tokenIds,
     p_apply_tds: !!applyTds,
   })
+
+/** Same as the app: cards per buyer + date + crop (last 30 days). Each line has the crop's
+ *  fixed brokerage_percent from Admin. Card: { buyer_profile_id, buyer_name, commodity_name,
+ *  bill_date, lines, waiting_tokens, ready_to_send, sent_bill{id, bill_no, total_amount} } */
+export const fetchOpenBuyerBills = (token, date = null) =>
+  call('broker_web_open_buyer_bills', { p_token: token, p_date: date }).then((d) => d || [])
+
+/** Sends (makes) the bill of one card — brokerage is the crop's fixed %. Returns print data,
+ *  or { ok:false, error:'changed' | 'nothing' } */
+export const sendBuyerBill = (token, buyerId, date, tokenIds, applyTds = false, crop = null) =>
+  call('broker_web_send_buyer_bill', {
+    p_token: token,
+    p_buyer: buyerId,
+    p_date: date,
+    p_token_ids: tokenIds,
+    p_apply_tds: !!applyTds,
+    p_crop: crop,
+  })
+
+/** Adds late tokens to an already sent bill ("Add to Bill No. X"). Returns print data */
+export const mergeBuyerBill = (token, billId, tokenIds) =>
+  call('broker_web_merge_buyer_bill', { p_token: token, p_bill: billId, p_token_ids: tokenIds })
 
 /** Print data of a saved buyer bill */
 export const fetchBuyerBillPrint = (token, billId) => call('broker_web_buyer_bill_print', { p_token: token, p_bill: billId })
