@@ -16,6 +16,17 @@ const PT_MM = 25.4 / 72
 /** paper size of a design in mm (same defaults as the app) */
 export const designPaper = (layout, dw = 148, dh = 210) => ({ w: n(layout?.w) > 0 ? n(layout.w) : dw, h: n(layout?.h) > 0 ? n(layout.h) : dh })
 
+/** Every bill prints on A5 (Nov 2026): landscape when the design is wider than tall, else portrait */
+export const a5Of = (w, h) => (w > h ? { pw: 210, ph: 148, name: 'A5 landscape' } : { pw: 148, ph: 210, name: 'A5 portrait' })
+
+/** one A5 page holding a design page of w × h mm — a bigger design is shrunk to fit (never enlarged) */
+export function a5Section(w, h, inner) {
+  const { pw, ph } = a5Of(w, h)
+  const s = Math.min(1, pw / w, ph / h)
+  const fit = s < 1 ? `transform:scale(${s.toFixed(4)});transform-origin:0 0;` : ''
+  return `<section class="dpg" style="width:${pw}mm;height:${ph}mm"><div style="position:absolute;left:0;top:0;width:${w}mm;height:${h}mm;${fit}">${inner}</div></section>`
+}
+
 /** is this a usable design? */
 export const isDesign = (layout) => !!layout && Array.isArray(layout.items)
 
@@ -70,16 +81,16 @@ export function designPages(layout, values, lines, continued) {
           }
         })
       }
-      return `<section class="dpg" style="width:${w}mm;height:${h}mm">${out}</section>`
+      return a5Section(w, h, out)
     })
     .join('')
 }
 
-/** css for pages drawn from a design (paper = the design's size, no margins) */
+/** css for pages drawn from a design (paper = A5, no margins) */
 export const designStyle = (layout, dw = 148, dh = 210) => {
   const { w, h } = designPaper(layout, dw, dh)
   return `
-    @page { size: ${w}mm ${h}mm; margin: 0; }
+    @page { size: ${a5Of(w, h).name}; margin: 0; }
     .dpg { position: relative; overflow: hidden; background: #fff; margin: 0 auto 8mm; page-break-after: always;
            font-family: 'Noto Sans Devanagari', system-ui, sans-serif; color: #000; }
     .dpg:last-child { page-break-after: auto; }

@@ -1,4 +1,4 @@
-import { isDesign, designPaper, designStyle, designItems, text as cell, hLine } from './billDesign'
+import { isDesign, designPaper, designStyle, designItems, text as cell, hLine, a5Section } from './billDesign'
 
 // =============================================================================
 // Seller Register print (broker) — same as the app's register (A5 landscape):
@@ -216,7 +216,7 @@ function designRegisterPages(layout, { firm, from, to, rows }) {
         }
         y += lh
       }
-      return `<section class="dpg" style="width:${w}mm;height:${h}mm">${out}</section>`
+      return a5Section(w, h, out)
     })
     .join('')
 }
