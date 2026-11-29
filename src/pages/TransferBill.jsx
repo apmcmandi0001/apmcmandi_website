@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { inr, prettyDate } from '../data'
 import { fetchTransferSetup, fetchTransferItems, fetchTransferToken, makeTransfer } from '../trader/brokerHomeApi'
-import { printTransfer } from '../trader/transferPrint'
+import { printTransfers } from '../trader/transferPrint'
 import './FarmerBill.css'
 
 // =============================================================================
@@ -9,6 +9,9 @@ import './FarmerBill.css'
 //   Mode 1: all my sold tokens in a date range (can narrow to one commodity)
 //   Mode 2: add tokens one by one
 //   → tick tokens → choose the broker → Transfer (cannot be undone) → print
+//   Nov 2026: ONE bill per  me → broker · date · crop (the server decides): a crop
+//   that already has a bill to this broker today gets new LINES on it (same
+//   transfer number); a new crop gets its own bill. "Print" prints every bill touched.
 // =============================================================================
 
 const TEXT = {
@@ -43,6 +46,7 @@ const TEXT = {
     transfer: 'Transfer',
     confirmTitle: 'Transfer bill?',
     confirmText: 'After this, {to} owns these goods and will bill the buyers. This cannot be undone.',
+    sameBill: 'If today’s bill of this crop to this broker already exists, these tokens are added to it as new lines (same number).',
     cancel: 'Cancel',
     wait: 'Please wait…',
     done: 'Transfer done',
@@ -98,6 +102,7 @@ const TEXT = {
     transfer: 'ट्रांसफर करें',
     confirmTitle: 'बिल ट्रांसफर करें?',
     confirmText: 'इसके बाद ये माल {to} के नाम होगा और खरीदार का बिल वही बनाएगा। यह वापस नहीं होगा।',
+    sameBill: 'आज इस दलाल को इसी फसल का बिल पहले से हो तो ये टोकन उसी बिल में नई लाइन बनकर जुड़ेंगे (वही नंबर)।',
     cancel: 'रद्द करें',
     wait: 'कृपया रुकें…',
     done: 'ट्रांसफर हो गया',
@@ -153,6 +158,7 @@ const TEXT = {
     transfer: 'ट्रान्सफर करा',
     confirmTitle: 'बिल ट्रान्सफर करायचे?',
     confirmText: 'यानंतर हा माल {to} यांच्या नावावर होईल आणि खरेदीदाराचे बिल तेच बनवतील. हे परत होणार नाही.',
+    sameBill: 'आज या अडत्याला याच पिकाचे बिल आधीच असेल तर हे टोकन त्याच बिलात नवीन ओळ म्हणून जोडले जातील (तोच नंबर).',
     cancel: 'रद्द करा',
     wait: 'कृपया थांबा…',
     done: 'ट्रान्सफर झाले',
@@ -310,17 +316,19 @@ export default function TransferBill({ lang, acc, onBack, onExpired }) {
 
   // ---------------------------------------------------------------- done
   if (done) {
-    const amt = (done.lines || []).reduce((s, l) => s + num(l.amount), 0)
+    // every bill touched (one per crop); old server answer = just one bill
+    const bills = done.transfers?.length ? done.transfers : [done]
+    const amt = bills.reduce((s, b) => s + (b.lines || []).reduce((x, l) => x + num(l.amount), 0), 0)
     return (
       <div className="bp-card fb-done">
         <div className="fb-done-tick tb-tick">⇄</div>
         <h1 className="bp-name">{T.done}</h1>
         <p className="bp-muted">
-          {T.no} <b>{done.transfer?.transfer_no}</b> · {done.from} → {done.to}
+          {T.no} <b>{bills.map((b) => b.transfer?.transfer_no).join(', ')}</b> · {done.from} → {done.to}
         </p>
         <div className="fb-done-amt">{inr(amt)}</div>
         <div className="fb-actions">
-          <button type="button" className="bp-btn" onClick={() => printTransfer(done) || alert(T.popup)}>
+          <button type="button" className="bp-btn" onClick={() => printTransfers(bills, undefined, 'Transfer_Bill_' + bills.map((b) => b.transfer?.transfer_no).join('_')) || alert(T.popup)}>
             🖨 {T.print}
           </button>
           <button
@@ -487,6 +495,7 @@ export default function TransferBill({ lang, acc, onBack, onExpired }) {
               {comm ? ` · ${comm}` : ''}
             </p>
             <p className="bp-muted">{T.confirmText.replace('{to}', targetName)}</p>
+            <p className="bp-muted bp-small">{T.sameBill}</p>
             <div className="fb-actions">
               <button type="button" className="bp-btn bp-btn-outline" onClick={() => setConfirm(false)}>
                 {T.cancel}
