@@ -56,6 +56,17 @@ export const previewFarmerBill = (token, items, mode, billTokenId = null, advanc
     p_advance: Number(advance) || 0,
   })
 
+/** Farmer name edit (from the bill Preview) — ONLY the name, ONCE (then only admin).
+ *  tokenIds = the tokens of the bill being previewed, billTokenId = whose name the bill is in.
+ *  Returns { ok, old_name, new_name } or { ok:false, error: 'edit_used'|'bad_name'|'same_name'|'already_billed' } */
+export const editFarmerName = (token, tokenIds, billTokenId, name) =>
+  call('broker_web_edit_farmer_name', { p_token: token, p_token_ids: tokenIds, p_bill_token: billTokenId, p_name: name })
+
+/** Which tokens / bills had their farmer name changed:
+ *  { ok, tokens: { token_id: old name }, bills: { bill_id: old name } } */
+export const fetchFarmerNameInfo = (token, tokenIds = null, billIds = null) =>
+  call('broker_web_farmer_name_info', { p_token: token, p_token_ids: tokenIds, p_bill_ids: billIds })
+
 /** { ok, advance_on } — is the mandi's Advance switch on for farmer bills? */
 export const fetchBillSettings = (token) => call('broker_web_bill_settings', { p_token: token })
 

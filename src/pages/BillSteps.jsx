@@ -9,6 +9,9 @@ import { inr } from '../data'
 //   • Advance (only when the mandi's Advance switch is ON) → Net = round(Amount − Advance)
 //   • Confirm screen before saving: the bill PAPER exactly as it will print (marked
 //     PREVIEW) + the totals — nothing is saved until "Confirm"
+//   • Farmer name edit (Nov 2026): ✏️ next to the farmer — ONLY the name, ONCE
+//     (the server checks it). After that only admin can change it. The old
+//     name shows as a small grey line (it is not printed on the bill).
 // =============================================================================
 
 const TEXT = {
@@ -36,6 +39,19 @@ const TEXT = {
     mode: 'Payment',
     back: '← Back',
     confirm: '✓ Confirm & make bill',
+    editName: 'Change name',
+    nameOnce: 'You can change the farmer name only ONCE. After this only admin can change it.',
+    newName: 'New name',
+    save: 'Save',
+    oldName: 'Old name',
+    nameLocked: 'Name changed — only admin can change it now',
+    nameErr: {
+      edit_used: 'Name already changed once — only admin can change it now',
+      bad_name: 'Name must be 2 to 80 letters',
+      same_name: 'New name is the same as the old one',
+      already_billed: 'Bill already made for these tokens',
+      server: 'Could not change the name. Please try again',
+    },
   },
   hi: {
     utrai: 'उतराई',
@@ -61,6 +77,19 @@ const TEXT = {
     mode: 'भुगतान',
     back: '← वापस',
     confirm: '✓ Confirm करें और बिल बनाएं',
+    editName: 'नाम बदलें',
+    nameOnce: 'किसान का नाम सिर्फ़ एक बार बदल सकते हैं। इसके बाद सिर्फ़ एडमिन बदल सकता है।',
+    newName: 'नया नाम',
+    save: 'सेव करें',
+    oldName: 'पुराना नाम',
+    nameLocked: 'नाम बदल चुका — अब सिर्फ़ एडमिन बदल सकता है',
+    nameErr: {
+      edit_used: 'नाम पहले ही एक बार बदला जा चुका — अब सिर्फ़ एडमिन बदल सकता है',
+      bad_name: 'नाम 2 से 80 अक्षर का हो',
+      same_name: 'नया नाम पुराने जैसा ही है',
+      already_billed: 'इन टोकन का बिल बन चुका है',
+      server: 'नाम नहीं बदला। फिर से कोशिश करें',
+    },
   },
   mr: {
     utrai: 'उतराई',
@@ -86,6 +115,19 @@ const TEXT = {
     mode: 'पेमेंट',
     back: '← मागे',
     confirm: '✓ Confirm करा आणि बिल बनवा',
+    editName: 'नाव बदला',
+    nameOnce: 'शेतकऱ्याचे नाव फक्त एकदाच बदलता येते. त्यानंतर फक्त ॲडमिन बदलू शकतो.',
+    newName: 'नवीन नाव',
+    save: 'सेव्ह करा',
+    oldName: 'जुने नाव',
+    nameLocked: 'नाव बदलले — आता फक्त ॲडमिन बदलू शकतो',
+    nameErr: {
+      edit_used: 'नाव आधीच एकदा बदलले आहे — आता फक्त ॲडमिन बदलू शकतो',
+      bad_name: 'नाव 2 ते 80 अक्षरांचे असावे',
+      same_name: 'नवीन नाव जुन्या नावासारखेच आहे',
+      already_billed: 'या टोकनचे बिल आधीच झाले आहे',
+      server: 'नाव बदलले नाही. पुन्हा प्रयत्न करा',
+    },
   },
 }
 export const stepText = (lang) => TEXT[lang] || TEXT.en
@@ -179,8 +221,94 @@ export function AdvanceModal({ lang, amount, onDone, onCancel }) {
   )
 }
 
-/** Confirm screen before saving: the bill paper (paper = html) + the totals; nothing is saved before onConfirm. */
-export function ConfirmModal({ lang, farmer, date, tokens, gross, utrai, advance, mode, busy, paper, onConfirm, onBack }) {
+/** Farmer row of the Confirm screen: name + ✏️ (once) + grey old name.
+ *  onEditName(newName) → Promise<{ ok, error }> (the page saves it and redraws the paper) */
+function FarmerNameRow({ T, farmer, oldName, nameLocked, onEditName, busy }) {
+  const [editing, setEditing] = useState(false)
+  const [v, setV] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState('')
+  const canEdit = !!onEditName && !nameLocked
+
+  async function save() {
+    const name = v.trim().replace(/\s+/g, ' ')
+    if (name.length < 2 || name.length > 80) return setErr(T.nameErr.bad_name)
+    if (name.toLowerCase() === String(farmer || '').trim().toLowerCase()) return setErr(T.nameErr.same_name)
+    setSaving(true)
+    setErr('')
+    try {
+      const r = await onEditName(name)
+      if (r?.ok) setEditing(false)
+      else setErr(T.nameErr[r?.error] || T.nameErr.server)
+    } catch {
+      setErr(T.nameErr.server)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div style={{ padding: '4px 0' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 14.5, fontWeight: 600 }}>
+        <span>{T.farmer}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span>{farmer || '-'}</span>
+          {canEdit && !editing && (
+            <button
+              type="button"
+              title={T.editName}
+              disabled={busy}
+              onClick={() => {
+                setV(farmer || '')
+                setErr('')
+                setEditing(true)
+              }}
+              style={{ border: '1px solid #cbd5e1', background: '#fff', borderRadius: 8, padding: '2px 8px', cursor: 'pointer', fontSize: 13 }}
+            >
+              ✏️ {T.editName}
+            </button>
+          )}
+        </span>
+      </div>
+      {oldName && (
+        <div style={{ textAlign: 'right', color: '#94a3b8', fontSize: 12.5 }}>
+          {T.oldName}: {oldName}
+        </div>
+      )}
+      {nameLocked && <div style={{ textAlign: 'right', color: '#94a3b8', fontSize: 12 }}>{T.nameLocked}</div>}
+      {editing && (
+        <div style={{ display: 'grid', gap: 8, margin: '8px 0', padding: 10, borderRadius: 10, background: '#fffbeb', border: '1px solid #fde68a' }}>
+          <b style={{ color: '#b45309', fontSize: 13 }}>⚠ {T.nameOnce}</b>
+          <input
+            className="bp-input"
+            autoFocus
+            maxLength={80}
+            placeholder={T.newName}
+            value={v}
+            onChange={(e) => {
+              setV(e.target.value)
+              setErr('')
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && !saving && save()}
+          />
+          {err && <div className="bp-error">{err}</div>}
+          <div className="fb-actions">
+            <button type="button" className="bp-btn bp-btn-outline" disabled={saving} onClick={() => setEditing(false)}>
+              {T.cancel}
+            </button>
+            <button type="button" className="bp-btn" disabled={saving} onClick={save}>
+              {saving ? '…' : T.save}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Confirm screen before saving: the bill paper (paper = html) + the totals; nothing is saved before onConfirm.
+ *  Optional farmer name edit: oldName, nameLocked, onEditName (see FarmerNameRow). */
+export function ConfirmModal({ lang, farmer, date, tokens, gross, utrai, advance, mode, busy, paper, onConfirm, onBack, oldName, nameLocked, onEditName }) {
   const T = stepText(lang)
   const exact = Math.round((gross - utrai - advance) * 100) / 100
   const net = roundRupees(exact)
@@ -202,7 +330,7 @@ export function ConfirmModal({ lang, farmer, date, tokens, gross, utrai, advance
             style={{ width: '100%', height: '58vh', border: '1px solid #cbd5e1', borderRadius: 10, background: '#e5e7eb', marginBottom: 10 }}
           />
         )}
-        {row(T.farmer, farmer || '-')}
+        <FarmerNameRow T={T} farmer={farmer} oldName={oldName} nameLocked={nameLocked} onEditName={onEditName} busy={busy} />
         {row(T.date, date || '-')}
         {row(T.tokens, tokens)}
         <hr />

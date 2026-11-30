@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { inr, prettyDate } from '../data'
-import { fetchPendingFarmers, removePending, makeFarmerBill, fetchBillSettings, previewFarmerBill } from '../trader/brokerHomeApi'
+import {
+  fetchPendingFarmers, removePending, makeFarmerBill, fetchBillSettings, previewFarmerBill,
+  editFarmerName, fetchFarmerNameInfo,
+} from '../trader/brokerHomeApi'
 import { UtraiLine, AdvanceModal, ConfirmModal, lineUtrai, missingCrops, roundRupees } from './BillSteps'
 import { printFarmerBill, farmerBillsHtml } from '../trader/farmerBillPrint'
 import './FarmerBill.css'
@@ -15,6 +18,8 @@ import './BrokerExtra.css'
 //   3. bill screen: tick tokens (Utrai = the crop's FIXED rate TODAY, nothing to
 //      type), remove a token from Pending, Generate Bill: Advance (if the mandi's
 //      switch is ON) → payment mode → check & Confirm → print. One bill = one date.
+//   4. in the Confirm screen the farmer NAME can be changed ONCE (then only admin);
+//      the old name shows as a small grey line.
 // =============================================================================
 
 const TEXT = {
@@ -75,6 +80,7 @@ const TEXT = {
     needCharge: 'Enter Utrai, Mapai or Hamali for every ticked token',
     load: 'Could not load. Please try again',
     tokenWord: 'Token',
+    oldName: 'Old name',
     errors: {
       already_billed: 'Bill already made for this token',
       no_auction: 'Auction pending for this token',
@@ -146,6 +152,7 @@ const TEXT = {
     needCharge: 'चुने गए हर टोकन के लिए उतराई / मापाई / हमाली में से एक डालें',
     load: 'नहीं खुला। फिर से कोशिश करें',
     tokenWord: 'टोकन',
+    oldName: 'पुराना नाम',
     errors: {
       already_billed: 'इस टोकन का बिल बन चुका है',
       no_auction: 'लिलाव अभी बाकी है',
@@ -217,6 +224,7 @@ const TEXT = {
     needCharge: 'निवडलेल्या प्रत्येक टोकनसाठी उतराई / मापाई / हमाली पैकी एक टाका',
     load: 'उघडले नाही. पुन्हा प्रयत्न करा',
     tokenWord: 'टोकन',
+    oldName: 'जुने नाव',
     errors: {
       already_billed: 'या टोकनचे बिल आधीच झाले आहे',
       no_auction: 'लिलाव अजून बाकी आहे',
@@ -241,6 +249,7 @@ const farmerKey = (name, phone) =>
 /** the crop's fixed Utrai TODAY (same as the app — not the old saved deduction) */
 const lineCharge = (l) => lineUtrai(l)
 const lineGross = (l) => num(l.total_weight_quintal) * num(l.rate_per_quintal)
+const normName = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ')
 
 export default function PendingBills({ lang, acc, onBack, onExpired }) {
   const T = TEXT[lang] || TEXT.en
@@ -253,13 +262,22 @@ export default function PendingBills({ lang, acc, onBack, onExpired }) {
   const [open, setOpen] = useState(null) // { ids: [pending ids], custom: bool }
   const [customize, setCustomize] = useState(false)
   const [picked, setPicked] = useState(() => new Set()) // pending ids ticked in Customize
+  const [oldNames, setOldNames] = useState({}) // token_id → old farmer name (name changed once)
 
   useEffect(() => {
     let alive = true
     setLoading(true)
     setMsg('')
     fetchPendingFarmers(acc.token)
-      .then((d) => alive && setRows(d))
+      .then((d) => {
+        if (!alive) return
+        setRows(d)
+        // grey "Old name" line for farmers whose name was changed
+        if (d.length)
+          fetchFarmerNameInfo(acc.token, d.map((r) => r.token_id), null)
+            .then((x) => alive && setOldNames(x?.tokens || {}))
+            .catch(() => {})
+      })
       .catch((e) => {
         if (!alive) return
         if (e.message === 'SESSION_EXPIRED') onExpired()
@@ -279,13 +297,14 @@ export default function PendingBills({ lang, acc, onBack, onExpired }) {
       if (q && !String(r.farmer_name || '').toLowerCase().includes(q)) continue
       if (date && String(r.token_date).slice(0, 10) !== date) continue
       const key = farmerKey(r.farmer_name, r.farmer_phone_number)
-      if (!map.has(key)) map.set(key, { key, name: r.farmer_name || '-', phone: r.farmer_phone_number || '-', items: [], commodities: new Set() })
+      if (!map.has(key)) map.set(key, { key, name: r.farmer_name || '-', phone: r.farmer_phone_number || '-', items: [], commodities: new Set(), old: null })
       const g = map.get(key)
+      g.old = g.old || oldNames[r.token_id] || null
       g.items.push(r)
       g.commodities.add(r.commodity_name || '-')
     }
     return [...map.values()]
-  }, [rows, search, date])
+  }, [rows, search, date, oldNames])
 
   if (open) {
     const items = rows.filter((r) => open.ids.includes(r.pending_id))
@@ -414,6 +433,11 @@ export default function PendingBills({ lang, acc, onBack, onExpired }) {
                 <span className="pb-ico">👨‍🌾</span>
                 <div className="bp-row-main">
                   <div className="bp-row-who">{g.name}</div>
+                  {g.old && (
+                    <div className="bp-small" style={{ color: '#94a3b8' }}>
+                      {T.oldName}: {g.old}
+                    </div>
+                  )}
                   <div className="bp-muted bp-small">{g.phone}</div>
                   <div className="bp-muted bp-small">
                     {g.items.length} {T.tokens} · {[...g.commodities].join(', ')}
@@ -447,6 +471,7 @@ function FarmerPending({ T, lang, acc, items, custom, onBack, onChanged, onExpir
   const [advance, setAdvance] = useState(0)
   const [confirmMode, setConfirmMode] = useState('') // payment mode waiting for "Confirm"
   const [paper, setPaper] = useState('') // the bill paper (PREVIEW) shown before "Confirm"
+  const [nameInfo, setNameInfo] = useState({ old: null, locked: false }) // farmer name changed once?
 
   useEffect(() => {
     fetchBillSettings(acc.token)
@@ -532,11 +557,49 @@ function FarmerPending({ T, lang, acc, items, custom, onBack, onChanged, onExpir
         return setErr(pv?.token_number ? `${T.tokenWord} #${pv.token_number}: ${base}` : base)
       }
       setPaper(farmerBillsHtml([pv], 'PREVIEW', false))
+      await loadNameInfo()
       setConfirmMode(mode)
     } catch (ex) {
       fail(ex)
     } finally {
       setBusy('')
+    }
+  }
+
+  /** was the farmer name of these tokens already changed? (old name + no ✏️) */
+  async function loadNameInfo() {
+    try {
+      const r = await fetchFarmerNameInfo(acc.token, chosen.map((l) => l.token_id), null)
+      const map = r?.tokens || {}
+      const mine = chosen
+        .filter((l) => farmerKey(l.farmer_name, l.farmer_phone_number) === billFor?.key)
+        .map((l) => map[l.token_id])
+        .find(Boolean)
+      setNameInfo({ old: mine || null, locked: Object.keys(map).length > 0 })
+    } catch {
+      setNameInfo({ old: null, locked: false })
+    }
+  }
+
+  /** ✏️ in the Confirm screen → change ONLY the farmer name, once; then redraw the paper */
+  async function changeName(newName) {
+    try {
+      const r = await editFarmerName(acc.token, chosen.map((l) => l.token_id), billFor?.tokenId || null, newName)
+      if (!r?.ok) return r || { ok: false, error: 'server' }
+      const oldN = normName(billFor?.name)
+      const ids = new Set(chosen.map((l) => l.token_id))
+      const next = lines.map((l) => (ids.has(l.token_id) && normName(l.farmer_name) === oldN ? { ...l, farmer_name: r.new_name } : l))
+      setLines(next)
+      setBillKey(farmerKey(r.new_name, billFor?.phone))
+      setNameInfo((n) => ({ old: n.old || r.old_name, locked: true }))
+      onChanged()
+      const payload = next.filter((l) => l.selected).map((l) => ({ token_id: l.token_id, charge_type: 'utrai', charge_rate: lineCharge(l).rate }))
+      const pv = await previewFarmerBill(acc.token, payload, confirmMode, billFor?.tokenId || null, advance)
+      if (pv?.ok) setPaper(farmerBillsHtml([pv], 'PREVIEW', false))
+      return { ok: true }
+    } catch (ex) {
+      if (ex?.message === 'SESSION_EXPIRED') onExpired()
+      return { ok: false, error: 'server' }
     }
   }
 
@@ -590,7 +653,12 @@ function FarmerPending({ T, lang, acc, items, custom, onBack, onChanged, onExpir
       <div className="bp-top">
         <div>
           <div className="bp-muted">{T.title}</div>
-          <h1 className="bp-name">{custom ? T.customTitle : first.farmer_name}</h1>
+          <h1 className="bp-name">{custom ? T.customTitle : lines[0]?.farmer_name || first.farmer_name}</h1>
+          {!custom && nameInfo.old && (
+            <div className="bp-small" style={{ color: '#94a3b8' }}>
+              {T.oldName}: {nameInfo.old}
+            </div>
+          )}
           {!custom && <div className="bp-muted bp-small">{first.farmer_phone_number}</div>}
         </div>
         <button type="button" className="bp-btn bp-btn-outline" onClick={onBack}>
@@ -784,6 +852,9 @@ function FarmerPending({ T, lang, acc, items, custom, onBack, onChanged, onExpir
           mode={confirmMode}
           busy={busy === 'bill'}
           paper={paper}
+          oldName={nameInfo.old}
+          nameLocked={nameInfo.locked}
+          onEditName={changeName}
           onBack={() => setConfirmMode('')}
           onConfirm={() => saveBill(confirmMode)}
         />
