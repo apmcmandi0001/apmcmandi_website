@@ -23,6 +23,8 @@ export const a5Of = (w, h) => (w > h ? { pw: 210, ph: 148, name: 'A5 landscape' 
  *  4–6 mm, so a design drawn to the very edge (mandi name at the top) was cut off on the
  *  website print (Nov 2026). The app's PDF is fitted by the phone's print system — no change there. */
 const SAFE_MM = 5
+/** extra push DOWN from the top (mm) — the design's own bottom edge is empty, so there is room */
+const DOWN_MM = 3
 
 /** one A5 page holding a design page of w × h mm — the design is shrunk a little to fit
  *  inside the safe border (never enlarged) and centred on the paper */
@@ -30,7 +32,7 @@ export function a5Section(w, h, inner) {
   const { pw, ph } = a5Of(w, h)
   const s = Math.min(1, (pw - 2 * SAFE_MM) / w, (ph - 2 * SAFE_MM) / h)
   const left = (pw - w * s) / 2
-  const top = (ph - h * s) / 2
+  const top = (ph - h * s) / 2 + DOWN_MM
   return `<section class="dpg" style="width:${pw}mm;height:${ph}mm"><div style="position:absolute;left:${left.toFixed(2)}mm;top:${top.toFixed(2)}mm;width:${w}mm;height:${h}mm;transform:scale(${s.toFixed(4)});transform-origin:0 0;">${inner}</div></section>`
 }
 
