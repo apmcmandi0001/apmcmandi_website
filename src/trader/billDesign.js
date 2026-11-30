@@ -19,12 +19,19 @@ export const designPaper = (layout, dw = 148, dh = 210) => ({ w: n(layout?.w) > 
 /** Every bill prints on A5 (Nov 2026): landscape when the design is wider than tall, else portrait */
 export const a5Of = (w, h) => (w > h ? { pw: 210, ph: 148, name: 'A5 landscape' } : { pw: 148, ph: 210, name: 'A5 portrait' })
 
-/** one A5 page holding a design page of w × h mm — a bigger design is shrunk to fit (never enlarged) */
+/** White border kept on every side of the paper (mm). Printers cannot print the outer
+ *  4–6 mm, so a design drawn to the very edge (mandi name at the top) was cut off on the
+ *  website print (Nov 2026). The app's PDF is fitted by the phone's print system — no change there. */
+const SAFE_MM = 5
+
+/** one A5 page holding a design page of w × h mm — the design is shrunk a little to fit
+ *  inside the safe border (never enlarged) and centred on the paper */
 export function a5Section(w, h, inner) {
   const { pw, ph } = a5Of(w, h)
-  const s = Math.min(1, pw / w, ph / h)
-  const fit = s < 1 ? `transform:scale(${s.toFixed(4)});transform-origin:0 0;` : ''
-  return `<section class="dpg" style="width:${pw}mm;height:${ph}mm"><div style="position:absolute;left:0;top:0;width:${w}mm;height:${h}mm;${fit}">${inner}</div></section>`
+  const s = Math.min(1, (pw - 2 * SAFE_MM) / w, (ph - 2 * SAFE_MM) / h)
+  const left = (pw - w * s) / 2
+  const top = (ph - h * s) / 2
+  return `<section class="dpg" style="width:${pw}mm;height:${ph}mm"><div style="position:absolute;left:${left.toFixed(2)}mm;top:${top.toFixed(2)}mm;width:${w}mm;height:${h}mm;transform:scale(${s.toFixed(4)});transform-origin:0 0;">${inner}</div></section>`
 }
 
 /** is this a usable design? */
