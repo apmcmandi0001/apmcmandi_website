@@ -134,7 +134,7 @@ const STYLE = `
     * { box-sizing: border-box; }
     body { margin: 0; font-family: 'Noto Sans Devanagari', system-ui, sans-serif; color: #000; background: #e5e7eb; }
     .pg { width: 210mm; height: 148mm; padding: 4mm 8mm; background: #fff; margin: 0 auto 8mm; page-break-after: always; overflow: hidden; display: flex; flex-direction: column; }
-    .pg:last-child { page-break-after: auto; }
+    .pg:last-of-type { page-break-after: auto; break-after: auto; } /* a <script> follows the last page */
     .h1 { text-align: center; font-weight: 700; font-size: 13pt; line-height: 1.2; }
     .h2 { text-align: center; font-weight: 700; font-size: 11pt; line-height: 1.2; }
     .h3 { text-align: center; font-size: 8.5pt; }
@@ -158,7 +158,7 @@ const STYLE = `
     .sign .mode { font-size: 13pt; font-weight: 700; }
     .bar { position: sticky; top: 0; background: #0e7490; color: #fff; padding: 8px; text-align: center; font-family: system-ui; }
     .bar button { font: inherit; font-weight: 700; padding: 6px 16px; border-radius: 8px; border: 0; cursor: pointer; }
-    @media print { body { background: #fff; } .pg { margin: 0; } .bar { display: none; } }
+    @media print { html, body { margin: 0; padding: 0; } body { background: #fff; } .pg { margin: 0; height: 147.4mm; break-inside: avoid; } .bar { display: none; } }
   `
 
 /** html of all pages of ONE bill (the mandi's design when saved, else the standard bill) */

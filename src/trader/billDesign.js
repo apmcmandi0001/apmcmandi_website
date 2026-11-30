@@ -24,7 +24,7 @@ export const a5Of = (w, h) => (w > h ? { pw: 210, ph: 148, name: 'A5 landscape' 
  *  website print (Nov 2026). The app's PDF is fitted by the phone's print system — no change there. */
 const SAFE_MM = 5
 /** extra push DOWN from the top (mm) — the design's own bottom edge is empty, so there is room */
-const DOWN_MM = 3
+const DOWN_MM = 0
 
 /** one A5 page holding a design page of w × h mm — the design is shrunk a little to fit
  *  inside the safe border (never enlarged) and centred on the paper */
@@ -102,9 +102,15 @@ export const designStyle = (layout, dw = 148, dh = 210) => {
     @page { size: ${a5Of(w, h).name}; margin: 0; }
     .dpg { position: relative; overflow: hidden; background: #fff; margin: 0 auto 8mm; page-break-after: always;
            font-family: 'Noto Sans Devanagari', system-ui, sans-serif; color: #000; }
-    .dpg:last-child { page-break-after: auto; }
+    /* last-of-type: a <script> comes after the last page, so :last-child never matched
+       and an empty 2nd page was printed (Nov 2026) */
+    .dpg:last-of-type { page-break-after: auto; break-after: auto; }
     .dpg, .dpg * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    @media print { .dpg { margin: 0; } }
+    @media print {
+      html, body { margin: 0; padding: 0; }
+      /* a hair shorter than the paper, so rounding never spills onto a 2nd sheet */
+      .dpg { margin: 0; height: ${(a5Of(w, h).ph - 0.6).toFixed(1)}mm !important; page-break-inside: avoid; break-inside: avoid; }
+    }
   `
 }
 
