@@ -12,6 +12,8 @@ import { inr } from '../data'
 //   • Farmer name edit (Nov 2026): ✏️ next to the farmer — ONLY the name, ONCE
 //     (the server checks it). After that only admin can change it. The old
 //     name shows as a small grey line (it is not printed on the bill).
+//   • Village edit (Dec 2026): 📍 village with its own ✏️ — ANY number of times
+//     before the bill; the first old village shows as a small grey line.
 // =============================================================================
 
 const TEXT = {
@@ -52,6 +54,16 @@ const TEXT = {
       already_billed: 'Bill already made for these tokens',
       server: 'Could not change the name. Please try again',
     },
+    village: 'Village',
+    editVillage: 'Change village',
+    newVillage: 'New village',
+    oldVillage: 'Old village',
+    villageErr: {
+      bad_village: 'Village must be 2 to 80 letters',
+      same_village: 'New village is the same as the old one',
+      already_billed: 'Bill already made for these tokens',
+      server: 'Could not change the village. Please try again',
+    },
   },
   hi: {
     utrai: 'उतराई',
@@ -90,6 +102,16 @@ const TEXT = {
       already_billed: 'इन टोकन का बिल बन चुका है',
       server: 'नाम नहीं बदला। फिर से कोशिश करें',
     },
+    village: 'गाँव',
+    editVillage: 'गाँव बदलें',
+    newVillage: 'नया गाँव',
+    oldVillage: 'पुराना गाँव',
+    villageErr: {
+      bad_village: 'गाँव 2 से 80 अक्षर का हो',
+      same_village: 'नया गाँव पुराने जैसा ही है',
+      already_billed: 'इन टोकन का बिल बन चुका है',
+      server: 'गाँव नहीं बदला। फिर से कोशिश करें',
+    },
   },
   mr: {
     utrai: 'उतराई',
@@ -127,6 +149,16 @@ const TEXT = {
       same_name: 'नवीन नाव जुन्या नावासारखेच आहे',
       already_billed: 'या टोकनचे बिल आधीच झाले आहे',
       server: 'नाव बदलले नाही. पुन्हा प्रयत्न करा',
+    },
+    village: 'गाव',
+    editVillage: 'गाव बदला',
+    newVillage: 'नवीन गाव',
+    oldVillage: 'जुने गाव',
+    villageErr: {
+      bad_village: 'गाव 2 ते 80 अक्षरांचे असावे',
+      same_village: 'नवीन गाव जुन्या गावासारखेच आहे',
+      already_billed: 'या टोकनचे बिल आधीच झाले आहे',
+      server: 'गाव बदलले नाही. पुन्हा प्रयत्न करा',
     },
   },
 }
@@ -306,9 +338,94 @@ function FarmerNameRow({ T, farmer, oldName, nameLocked, onEditName, busy }) {
   )
 }
 
+/** 📍 Village row of the Confirm screen (Dec 2026): village + ✏️ (any number of times) + grey old village.
+ *  onEditVillage(newVillage) → Promise<{ ok, error }> */
+function VillageRow({ T, village, oldVillage, onEditVillage, busy }) {
+  const [editing, setEditing] = useState(false)
+  const [v, setV] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState('')
+
+  async function save() {
+    const val = v.trim().replace(/\s+/g, ' ')
+    if (val.length < 2 || val.length > 80) return setErr(T.villageErr.bad_village)
+    if (val.toLowerCase() === String(village || '').trim().toLowerCase()) return setErr(T.villageErr.same_village)
+    setSaving(true)
+    setErr('')
+    try {
+      const r = await onEditVillage(val)
+      if (r?.ok) setEditing(false)
+      else setErr(T.villageErr[r?.error] || T.villageErr.server)
+    } catch {
+      setErr(T.villageErr.server)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div style={{ padding: '4px 0' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 14.5, fontWeight: 600 }}>
+        <span>{T.village}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span>📍 {village || '-'}</span>
+          {onEditVillage && !editing && (
+            <button
+              type="button"
+              title={T.editVillage}
+              disabled={busy}
+              onClick={() => {
+                setV(village || '')
+                setErr('')
+                setEditing(true)
+              }}
+              style={{ border: '1px solid #cbd5e1', background: '#fff', borderRadius: 8, padding: '2px 8px', cursor: 'pointer', fontSize: 13 }}
+            >
+              ✏️ {T.editVillage}
+            </button>
+          )}
+        </span>
+      </div>
+      {oldVillage && (
+        <div style={{ textAlign: 'right', color: '#94a3b8', fontSize: 12.5 }}>
+          {T.oldVillage}: {oldVillage}
+        </div>
+      )}
+      {editing && (
+        <div style={{ display: 'grid', gap: 8, margin: '8px 0', padding: 10, borderRadius: 10, background: '#f0f9ff', border: '1px solid #bae6fd' }}>
+          <input
+            className="bp-input"
+            autoFocus
+            maxLength={80}
+            placeholder={T.newVillage}
+            value={v}
+            onChange={(e) => {
+              setV(e.target.value)
+              setErr('')
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && !saving && save()}
+          />
+          {err && <div className="bp-error">{err}</div>}
+          <div className="fb-actions">
+            <button type="button" className="bp-btn bp-btn-outline" disabled={saving} onClick={() => setEditing(false)}>
+              {T.cancel}
+            </button>
+            <button type="button" className="bp-btn" disabled={saving} onClick={save}>
+              {saving ? '…' : T.save}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** Confirm screen before saving: the bill paper (paper = html) + the totals; nothing is saved before onConfirm.
  *  Optional farmer name edit: oldName, nameLocked, onEditName (see FarmerNameRow). */
-export function ConfirmModal({ lang, farmer, date, tokens, gross, utrai, advance, mode, busy, paper, onConfirm, onBack, oldName, nameLocked, onEditName }) {
+export function ConfirmModal({
+  lang, farmer, date, tokens, gross, utrai, advance, mode, busy, paper, onConfirm, onBack, oldName, nameLocked, onEditName,
+  village, oldVillage, onEditVillage,
+}) {
   const T = stepText(lang)
   const exact = Math.round((gross - utrai - advance) * 100) / 100
   const net = roundRupees(exact)
@@ -331,6 +448,7 @@ export function ConfirmModal({ lang, farmer, date, tokens, gross, utrai, advance
           />
         )}
         <FarmerNameRow T={T} farmer={farmer} oldName={oldName} nameLocked={nameLocked} onEditName={onEditName} busy={busy} />
+        {onEditVillage && <VillageRow T={T} village={village} oldVillage={oldVillage} onEditVillage={onEditVillage} busy={busy} />}
         {row(T.date, date || '-')}
         {row(T.tokens, tokens)}
         <hr />
