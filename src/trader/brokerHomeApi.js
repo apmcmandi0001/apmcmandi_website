@@ -62,6 +62,11 @@ export const previewFarmerBill = (token, items, mode, billTokenId = null, advanc
 export const editFarmerName = (token, tokenIds, billTokenId, name) =>
   call('broker_web_edit_farmer_name', { p_token: token, p_token_ids: tokenIds, p_bill_token: billTokenId, p_name: name })
 
+/** Village edit (Dec 2026) — from the bill Preview, ANY number of times (before the bill).
+ *  Returns { ok, old_village, new_village } or { ok:false, error: 'bad_village'|'same_village'|'already_billed' } */
+export const editFarmerVillage = (token, tokenIds, billTokenId, village) =>
+  call('broker_web_edit_farmer_village', { p_token: token, p_token_ids: tokenIds, p_bill_token: billTokenId, p_village: village })
+
 /** Which tokens / bills had their farmer name changed:
  *  { ok, tokens: { token_id: old name }, bills: { bill_id: old name } } */
 export const fetchFarmerNameInfo = (token, tokenIds = null, billIds = null) =>

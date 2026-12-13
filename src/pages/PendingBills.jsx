@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { inr, prettyDate } from '../data'
 import {
   fetchPendingFarmers, removePending, makeFarmerBill, fetchBillSettings, previewFarmerBill,
-  editFarmerName, fetchFarmerNameInfo,
+  editFarmerName, fetchFarmerNameInfo, editFarmerVillage,
 } from '../trader/brokerHomeApi'
 import { UtraiLine, AdvanceModal, ConfirmModal, lineUtrai, missingCrops, roundRupees } from './BillSteps'
 import { printFarmerBill, farmerBillsHtml } from '../trader/farmerBillPrint'
@@ -250,6 +250,12 @@ const farmerKey = (name, phone) =>
 const lineCharge = (l) => lineUtrai(l)
 const lineGross = (l) => num(l.total_weight_quintal) * num(l.rate_per_quintal)
 const normName = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ')
+/** village of the bill's farmer + first old village, from the PREVIEW print data (Dec 2026) */
+const villageOf = (pv, tokenId) => {
+  const ls = pv?.lines || []
+  const l = ls.find((x) => x.token_id === tokenId && x.village) || ls.find((x) => x.village)
+  return { village: l?.village || '', old: pv?.village_edit?.old_village || null }
+}
 
 export default function PendingBills({ lang, acc, onBack, onExpired }) {
   const T = TEXT[lang] || TEXT.en
@@ -472,6 +478,7 @@ function FarmerPending({ T, lang, acc, items, custom, onBack, onChanged, onExpir
   const [confirmMode, setConfirmMode] = useState('') // payment mode waiting for "Confirm"
   const [paper, setPaper] = useState('') // the bill paper (PREVIEW) shown before "Confirm"
   const [nameInfo, setNameInfo] = useState({ old: null, locked: false }) // farmer name changed once?
+  const [villageInfo, setVillageInfo] = useState({ village: '', old: null }) // Dec 2026: village + first old one
 
   useEffect(() => {
     fetchBillSettings(acc.token)
@@ -557,12 +564,32 @@ function FarmerPending({ T, lang, acc, items, custom, onBack, onChanged, onExpir
         return setErr(pv?.token_number ? `${T.tokenWord} #${pv.token_number}: ${base}` : base)
       }
       setPaper(farmerBillsHtml([pv], 'PREVIEW', false))
+      setVillageInfo(villageOf(pv, billFor?.tokenId))
       await loadNameInfo()
       setConfirmMode(mode)
     } catch (ex) {
       fail(ex)
     } finally {
       setBusy('')
+    }
+  }
+
+  /** 📍 ✏️ in the Confirm screen (Dec 2026) → change the village (any number of times); redraw the paper */
+  async function changeVillage(v) {
+    try {
+      const ids = chosen.map((l) => l.token_id)
+      const r = await editFarmerVillage(acc.token, ids, billFor?.tokenId || null, v)
+      if (!r?.ok) return r || { ok: false, error: 'server' }
+      const payload = chosen.map((l) => ({ token_id: l.token_id, charge_type: 'utrai', charge_rate: lineCharge(l).rate }))
+      const pv = await previewFarmerBill(acc.token, payload, confirmMode, billFor?.tokenId || null, advance)
+      if (pv?.ok) {
+        setPaper(farmerBillsHtml([pv], 'PREVIEW', false))
+        setVillageInfo(villageOf(pv, billFor?.tokenId))
+      }
+      return { ok: true }
+    } catch (ex) {
+      if (ex?.message === 'SESSION_EXPIRED') onExpired()
+      return { ok: false, error: 'server' }
     }
   }
 
@@ -855,6 +882,9 @@ function FarmerPending({ T, lang, acc, items, custom, onBack, onChanged, onExpir
           oldName={nameInfo.old}
           nameLocked={nameInfo.locked}
           onEditName={changeName}
+          village={villageInfo.village}
+          oldVillage={villageInfo.old}
+          onEditVillage={changeVillage}
           onBack={() => setConfirmMode('')}
           onConfirm={() => saveBill(confirmMode)}
         />
