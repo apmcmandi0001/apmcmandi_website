@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { inr, prettyDate } from '../data'
 import { fetchBuyerDashboard, fetchBuyerToken, fetchBuyerApprovals } from '../trader/traderApi'
 import ExportBills from './ExportBills'
@@ -21,6 +21,8 @@ import './FarmerBill.css'
 //   (Nov 2026) Approval: the buyer's helpers Approve ✓ / Deny ✗ each weighed lot in the app
 //   → a card with the counts (tap = the lots, denied first) and a line under each lot. Same as the app.
 // renderBills(tab, back) shows the bills screens (they live in TraderPortal).
+//   Browser Back: every screen is a step in the browser history, so Back goes one
+//   screen back (Lot → list → Dashboard). Every new screen opens at the top.
 // =============================================================================
 
 const TEXT = {
@@ -368,6 +370,52 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
     keep(KEY, { view: view.name === 'lots' ? { name: 'home' } : view, period, from, to })
   }, [KEY, view, period, from, to])
 
+  // new screen → start at the top of the page
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [view])
+
+  // lists of lots are kept here (not in the browser history — they can be big)
+  const lotsRef = useRef({})
+
+  // browser Back / Forward → show the screen saved in that history step
+  useEffect(() => {
+    const st = window.history.state || {}
+    if (!st.by) {
+      if (view.name !== 'home') {
+        // opened after Refresh on a sub screen: Back should go to the Dashboard
+        window.history.replaceState({ ...st, by: { name: 'home' } }, '')
+        window.history.pushState({ ...st, by: view }, '')
+      } else {
+        window.history.replaceState({ ...st, by: view }, '')
+      }
+    }
+    const onPop = (e) => {
+      let v = e.state?.by || { name: 'home' }
+      if (v.name === 'lots') {
+        const lots = lotsRef.current[v.key]
+        v = lots ? { ...v, lots } : { name: 'home' }
+      }
+      setView(v)
+      if (v.name === 'home') setReload((n) => n + 1)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /** open a screen (adds a step to the browser history) */
+  const go = (v) => {
+    let saved = v
+    if (v.name === 'lots') {
+      const key = String(Date.now())
+      lotsRef.current[key] = v.lots
+      saved = { name: 'lots', title: v.title, approval: v.approval, key }
+    }
+    window.history.pushState({ ...(window.history.state || {}), by: saved }, '')
+    setView(v)
+  }
+
   /** leaving this account → forget its screen */
   function leave() {
     keep(KEY, null)
@@ -433,7 +481,13 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
     setTo(today)
     setFrom(p === 'today' ? today : addDays(today, p === 'd7' ? -6 : -29))
   }
+  /** ← buttons on the screens: same as the browser Back button */
   const home = () => {
+    const by = window.history.state?.by
+    if (by && by.name !== 'home') {
+      window.history.back() // the popstate above shows the previous screen
+      return
+    }
     setView({ name: 'home' })
     setReload((n) => n + 1)
   }
@@ -445,7 +499,7 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
   if (view.name === 'purchase') return <BuyerPurchase lang={lang} acc={acc} onBack={home} onExpired={expired} />
   if (view.name === 'cancelled') return <BuyerCancelled lang={lang} acc={acc} onBack={home} onExpired={expired} />
   if (view.name === 'token')
-    return <LotDetail T={T} lang={lang} acc={acc} number={view.number} date={view.date} onBack={() => setView(view.from || { name: 'home' })} onExpired={expired} />
+    return <LotDetail T={T} lang={lang} acc={acc} number={view.number} date={view.date} onBack={home} onExpired={expired} />
   if (view.name === 'lots')
     return (
       <LotList
@@ -454,8 +508,8 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
         title={view.title}
         lots={view.lots}
         approval={!!view.approval}
-        onBack={() => setView({ name: 'home' })}
-        onOpen={(l) => setView({ name: 'token', number: l.token_number, date: l.token_date, from: view })}
+        onBack={home}
+        onOpen={(l) => go({ name: 'token', number: l.token_number, date: l.token_date })}
       />
     )
 
@@ -496,7 +550,7 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
             </label>
           </div>
         )}
-        <TokenSearch T={T} defaultDate={to} onFind={(number, date) => setView({ name: 'token', number, date })} />
+        <TokenSearch T={T} defaultDate={to} onFind={(number, date) => go({ name: 'token', number, date })} />
       </div>
 
       {msg && <div className="bp-error">{msg}</div>}
@@ -519,7 +573,7 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
           { k: 'cancelled', icon: '❌', title: T.cancelled, sub: T.cancelledSub },
           { k: 'export', icon: '⬇', title: T.export, sub: T.exportSub },
         ].map((t) => (
-          <button key={t.k} type="button" className={'bh-tile by-tile-' + t.k} onClick={() => setView({ name: t.k })}>
+          <button key={t.k} type="button" className={'bh-tile by-tile-' + t.k} onClick={() => go({ name: t.k })}>
             <span className="bh-tile-icon by-emoji">
               {t.icon}
               {t.badge > 0 && <b>{t.badge}</b>}
@@ -533,7 +587,7 @@ export default function BuyerHome({ lang, acc, onBack, backLabel, renderBills })
       {loading && !data ? (
         <div className="bp-card bp-empty">{T.wait}</div>
       ) : data ? (
-        <Body T={T} lang={lang} data={data} lots={lots} allLots={allLots} from={from} to={to} setView={setView} pickDay={(d) => {
+        <Body T={T} lang={lang} data={data} lots={lots} allLots={allLots} from={from} to={to} setView={go} pickDay={(d) => {
           setPeriod('custom')
           setFrom(d)
           setTo(d)

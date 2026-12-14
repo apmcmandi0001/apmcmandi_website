@@ -33,6 +33,9 @@ import './BrokerExtra.css' // ‹ month › bar (same look as Token progress)
 //   Mobile + OTP → My Accounts (broker / buyer accounts of this phone)
 //   → Broker: farmer / buyer / transfer bills + pending
 //   → Buyer:  bills from brokers · not billed yet · CESS bills (paid / unpaid)
+//   Browser Back: an open account is a step in the browser history, so Back on
+//   the Dashboard goes to My Accounts (not to the main website). The screens
+//   inside the account add their own steps (BrokerHome / BuyerHome).
 // =============================================================================
 
 const TEXT = {
@@ -374,6 +377,56 @@ export default function TraderPortal() {
     keep(OPENED_KEY, v)
     setOpenedState(v)
   }
+  const openedRef = useRef(opened)
+  openedRef.current = opened
+
+  // After Refresh with an account open: make sure Back goes to My Accounts.
+  // (Done before the dashboard sets up its own history steps.)
+  useState(() => {
+    const st = window.history.state || {}
+    if (opened && !st.tp) {
+      // eslint-disable-next-line no-unused-vars
+      const { bh, br, by, ...rest } = st
+      window.history.replaceState(rest, '')
+      window.history.pushState({ ...rest, tp: 1 }, '')
+    }
+    return true
+  })
+
+  // browser Back / Forward between My Accounts and an open account
+  useEffect(() => {
+    const onPop = (e) => {
+      const tp = e.state?.tp
+      if (!tp && openedRef.current) setOpened(null) // Back from the Dashboard → My Accounts
+      else if (tp && !openedRef.current) window.history.back() // an old step of a closed account → skip it
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /** open an account (adds a step to the browser history) */
+  function openAcc(r) {
+    // eslint-disable-next-line no-unused-vars
+    const { bh, br, by, ...rest } = window.history.state || {}
+    window.history.pushState({ ...rest, tp: 1 }, '')
+    setOpened(r)
+  }
+
+  /** "← My Accounts" on the Dashboard: same as the browser Back button */
+  function closeAcc() {
+    const st = window.history.state || {}
+    setOpened(null)
+    if (!st.tp) return
+    if (!st.bh && !st.by) window.history.back()
+    else if (st.bh?.name === 'home' || st.by?.name === 'home') window.history.back()
+    else {
+      // closed from a deeper screen (login expired): this step becomes My Accounts
+      // eslint-disable-next-line no-unused-vars
+      const { tp, bh, br, by, ...rest } = st
+      window.history.replaceState(rest, '')
+    }
+  }
 
   // check the saved login once when the page opens
   useEffect(() => {
@@ -392,6 +445,7 @@ export default function TraderPortal() {
   function expired() {
     clearTraderSession()
     alert(T.errors.expired)
+    if (openedRef.current) closeAcc()
     setOpened(null)
     setSession(null)
   }
@@ -402,19 +456,24 @@ export default function TraderPortal() {
     setSession(null)
   }
 
+  // new screen (login / accounts / account) → start at the top of the page
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [!!session, opened?.type])
+
   let body
   if (!session) {
     body = <PhoneLogin T={T} lang={lang} onLogin={setSession} />
   } else if (opened?.type === 'broker') {
     body = (
-      <BrokerHome lang={lang} acc={opened} onBack={() => setOpened(null)} backLabel={T.back} />
+      <BrokerHome lang={lang} acc={opened} onBack={closeAcc} backLabel={T.back} />
     )
   } else if (opened?.type === 'buyer') {
     body = (
       <BuyerHome
         lang={lang}
         acc={opened}
-        onBack={() => setOpened(null)}
+        onBack={closeAcc}
         backLabel={T.back}
         renderBills={(tab, back) => (
           <BuyerView T={T} lang={lang} acc={opened} onBack={back} initialTab={tab} backLabel={BACK_HOME[lang] || BACK_HOME.en} />
@@ -422,7 +481,7 @@ export default function TraderPortal() {
       />
     )
   } else {
-    body = <AccountsView T={T} lang={lang} session={session} onOpen={setOpened} onLogout={logout} onExpired={expired} />
+    body = <AccountsView T={T} lang={lang} session={session} onOpen={openAcc} onLogout={logout} onExpired={expired} />
   }
 
   return (
