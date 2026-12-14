@@ -22,7 +22,10 @@ import './BrokerHome.css'
 //   date ‹ › · search token · 8 action tiles (Token progress, Farmer bill, …, Bin)
 //   · sales (KPIs + 7-day graph + sale by commodity) · commodity summary →
 //   token list → token details
-//   + Reports (Seller Register) · "Edited by admin" strip · Print all on the bill lists
+//   + Reports (Seller / Buyer Register) · "Edited by admin" strip · Print all on the bill lists
+//   Browser Back button: every screen is saved in the browser history, so Back
+//   goes one screen back (Report → Reports → Dashboard), not to the main website.
+//   Every new screen opens at the top of the page.
 // =============================================================================
 
 const TEXT = {
@@ -408,6 +411,39 @@ export default function BrokerHome({ lang, acc, onBack, backLabel }) {
     keep(KEY, { view, date })
   }, [KEY, view, date])
 
+  // new screen → start at the top of the page
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [view])
+
+  // browser Back / Forward → show the screen saved in that history step
+  useEffect(() => {
+    const st = window.history.state || {}
+    if (!st.bh) {
+      if (view.name !== 'home') {
+        // opened after Refresh on a sub screen: Back should go to the Dashboard
+        window.history.replaceState({ ...st, bh: { name: 'home' } }, '')
+        window.history.pushState({ ...st, bh: view }, '')
+      } else {
+        window.history.replaceState({ ...st, bh: view }, '')
+      }
+    }
+    const onPop = (e) => {
+      const v = e.state?.bh || { name: 'home' }
+      setView(v)
+      if (v.name === 'home') setReload((n) => n + 1)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /** open a screen (adds a step to the browser history) */
+  const go = (v) => {
+    window.history.pushState({ ...(window.history.state || {}), bh: v }, '')
+    setView(v)
+  }
+
   /** leaving this account → forget its screen */
   function leave() {
     keep(KEY, null)
@@ -437,7 +473,13 @@ export default function BrokerHome({ lang, acc, onBack, backLabel }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [acc.token, date, reload])
 
+  /** ← buttons on the screens: same as the browser Back button */
   const home = () => {
+    const bh = window.history.state?.bh
+    if (bh && bh.name !== 'home') {
+      window.history.back() // the popstate above shows the previous screen
+      return
+    }
     setView({ name: 'home' })
     setReload((n) => n + 1)
   }
@@ -483,10 +525,10 @@ export default function BrokerHome({ lang, acc, onBack, backLabel }) {
         initialDate={view.date}
         onBack={home}
         onExpired={expired}
-        onMakeBill={(d, tokenId) => setView({ name: 'farmer', date: d, tokenId })}
-        onOpenPending={() => setView({ name: 'pending' })}
-        onOpenBin={() => setView({ name: 'bin' })}
-        onOpenToken={(n, d) => setView({ name: 'token', number: n, date: d, from: { name: 'progress', date: d } })}
+        onMakeBill={(d, tokenId) => go({ name: 'farmer', date: d, tokenId })}
+        onOpenPending={() => go({ name: 'pending' })}
+        onOpenBin={() => go({ name: 'bin' })}
+        onOpenToken={(n, d) => go({ name: 'token', number: n, date: d, from: { name: 'progress', date: d } })}
       />
     )
   }
@@ -503,7 +545,7 @@ export default function BrokerHome({ lang, acc, onBack, backLabel }) {
         acc={acc}
         onBack={home}
         onExpired={expired}
-        onOpenToken={(n, d) => setView({ name: 'token', number: n, date: d, from: { name: 'edits' } })}
+        onOpenToken={(n, d) => go({ name: 'token', number: n, date: d, from: { name: 'edits' } })}
       />
     )
   }
@@ -540,7 +582,7 @@ export default function BrokerHome({ lang, acc, onBack, backLabel }) {
     return <FarmerBill lang={lang} acc={acc} onBack={home} onExpired={expired} initialDate={view.date} preselectTokenId={view.tokenId} />
   }
   if (view.name === 'token') {
-    return <TokenDetail T={T} lang={lang} acc={acc} number={view.number} date={view.date} onBack={() => setView(view.from || { name: 'home' })} onExpired={expired} />
+    return <TokenDetail T={T} lang={lang} acc={acc} number={view.number} date={view.date} onBack={home} onExpired={expired} />
   }
   if (view.name === 'commodity') {
     return (
@@ -548,8 +590,8 @@ export default function BrokerHome({ lang, acc, onBack, backLabel }) {
         T={T}
         name={view.commodity}
         tokens={(data?.tokens || []).filter((t) => t.commodity_name === view.commodity)}
-        onBack={() => setView({ name: 'home' })}
-        onOpen={(t) => setView({ name: 'token', number: t.token_number, date: t.token_date, from: view })}
+        onBack={home}
+        onOpen={(t) => go({ name: 'token', number: t.token_number, date: t.token_date, from: view })}
       />
     )
   }
@@ -557,20 +599,20 @@ export default function BrokerHome({ lang, acc, onBack, backLabel }) {
   const me = data?.me || {}
   return (
     <div className="bh">
-      <Header T={T} lang={lang} acc={acc} me={me} date={date} setDate={setDate} onBack={leave} backLabel={backLabel || T.back} onFind={(n) => setView({ name: 'token', number: n, date })} />
+      <Header T={T} lang={lang} acc={acc} me={me} date={date} setDate={setDate} onBack={leave} backLabel={backLabel || T.back} onFind={(n) => go({ name: 'token', number: n, date })} />
 
       {msg && <div className="bp-error">{msg}</div>}
 
-      <AdminEditsNotice lang={lang} acc={acc} onOpen={() => setView({ name: 'edits' })} />
+      <AdminEditsNotice lang={lang} acc={acc} onOpen={() => go({ name: 'edits' })} />
 
-      <Tiles T={T} data={data} onOpen={(name) => setView({ name })} />
+      <Tiles T={T} data={data} onOpen={(name) => go({ name })} />
 
       {loading && !data ? (
         <div className="bp-card bp-empty">{T.wait}</div>
       ) : data ? (
         <>
           <Sales T={T} lang={lang} data={data} date={date} setDate={setDate} />
-          <Summary T={T} tokens={data.tokens || []} onOpen={(c) => setView({ name: 'commodity', commodity: c })} />
+          <Summary T={T} tokens={data.tokens || []} onOpen={(c) => go({ name: 'commodity', commodity: c })} />
         </>
       ) : null}
     </div>

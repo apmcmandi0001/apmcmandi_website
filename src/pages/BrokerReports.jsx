@@ -11,6 +11,7 @@ import './FarmerBill.css'
 //   farmer bill of those days with totals → "PDF / Print" opens the register.
 //   Buyer Register: same dates → every buyer bill, pick one buyer or all,
 //   day totals + grand total → "PDF / Print" (same as the app).
+//   Browser Back goes Register → Reports list; each screen opens at the top.
 // =============================================================================
 
 const TEXT = {
@@ -122,10 +123,33 @@ const back = (k) => {
 
 export default function BrokerReports({ lang, acc, onBack, onExpired }) {
   const T = TEXT[lang] || TEXT.en
-  const [open, setOpen] = useState('')
+  const [open, setOpen] = useState(() => window.history.state?.br || '')
 
-  if (open === 'seller') return <SellerRegister T={T} acc={acc} onBack={() => setOpen('')} onExpired={onExpired} />
-  if (open === 'buyer') return <BuyerRegister T={T} acc={acc} onBack={() => setOpen('')} onExpired={onExpired} />
+  // new screen → start at the top of the page
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [open])
+
+  // browser Back / Forward → Register ↔ Reports list
+  useEffect(() => {
+    const onPop = (e) => setOpen(e.state?.br || '')
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  /** open a register (adds a step to the browser history) */
+  const go = (k) => {
+    window.history.pushState({ ...(window.history.state || {}), br: k }, '')
+    setOpen(k)
+  }
+  /** ← Reports button: same as the browser Back button */
+  const close = () => {
+    if (window.history.state?.br) window.history.back()
+    else setOpen('')
+  }
+
+  if (open === 'seller') return <SellerRegister T={T} acc={acc} onBack={close} onExpired={onExpired} />
+  if (open === 'buyer') return <BuyerRegister T={T} acc={acc} onBack={close} onExpired={onExpired} />
 
   return (
     <div className="bp-card">
@@ -139,7 +163,7 @@ export default function BrokerReports({ lang, acc, onBack, onExpired }) {
         </button>
       </div>
       <div className="bp-list">
-        <button type="button" className="bp-row pb-farmer" onClick={() => setOpen('seller')}>
+        <button type="button" className="bp-row pb-farmer" onClick={() => go('seller')}>
           <span className="pb-ico">🧾</span>
           <div className="bp-row-main">
             <div className="bp-row-who">{T.seller}</div>
@@ -147,7 +171,7 @@ export default function BrokerReports({ lang, acc, onBack, onExpired }) {
           </div>
           <div className="bp-row-amt">›</div>
         </button>
-        <button type="button" className="bp-row pb-farmer" onClick={() => setOpen('buyer')}>
+        <button type="button" className="bp-row pb-farmer" onClick={() => go('buyer')}>
           <span className="pb-ico">🧾</span>
           <div className="bp-row-main">
             <div className="bp-row-who">{T.buyerReg}</div>
