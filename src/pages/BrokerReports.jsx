@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react'
 import { inr } from '../data'
 import { fetchSellerRegister } from '../trader/brokerHomeApi'
 import { registerRows, printSellerRegister, dmy } from '../trader/sellerRegisterPrint'
+import { fetchBuyerRegister, buyerRows, printBuyerRegister } from '../trader/buyerRegisterPrint'
 import './FarmerBill.css'
 
 // =============================================================================
 // Reports (broker, website) — same as the app's Broker → Reports:
 //   list of reports → Seller Register: From / To (today by default) → every
 //   farmer bill of those days with totals → "PDF / Print" opens the register.
+//   Buyer Register: same dates → every buyer bill, pick one buyer or all,
+//   day totals + grand total → "PDF / Print" (same as the app).
 // =============================================================================
 
 const TEXT = {
@@ -33,6 +36,15 @@ const TEXT = {
     popup: 'Allow pop-ups for this website to print',
     wait: 'Please wait…',
     load: 'Could not load. Please try again',
+    buyerReg: 'Buyer Register',
+    buyerSub: 'Buyer bills by date',
+    allBuyers: 'All buyers',
+    amount: 'Amount',
+    brokerage: 'Brokerage',
+    tds: 'TDS',
+    total: 'Total',
+    bags: 'Bags',
+    noneBuyer: 'No buyer bills in these dates',
   },
   hi: {
     title: 'रिपोर्ट',
@@ -56,6 +68,15 @@ const TEXT = {
     popup: 'प्रिंट के लिए इस वेबसाइट के पॉप-अप चालू करें',
     wait: 'कृपया रुकें…',
     load: 'नहीं खुला। फिर से कोशिश करें',
+    buyerReg: 'खरीदार रजिस्टर',
+    buyerSub: 'खरीदार बिल तारीख अनुसार',
+    allBuyers: 'सभी खरीदार',
+    amount: 'रकम',
+    brokerage: 'दलाली',
+    tds: 'TDS',
+    total: 'कुल',
+    bags: 'बोरी',
+    noneBuyer: 'इन तारीखों में कोई खरीदार बिल नहीं',
   },
   mr: {
     title: 'रिपोर्ट',
@@ -79,6 +100,15 @@ const TEXT = {
     popup: 'प्रिंटसाठी या वेबसाइटचे पॉप-अप चालू करा',
     wait: 'कृपया थांबा…',
     load: 'उघडले नाही. पुन्हा प्रयत्न करा',
+    buyerReg: 'खरेदीदार रजिस्टर',
+    buyerSub: 'खरेदीदार बिले तारखेनुसार',
+    allBuyers: 'सर्व खरेदीदार',
+    amount: 'रक्कम',
+    brokerage: 'दलाली',
+    tds: 'TDS',
+    total: 'एकूण',
+    bags: 'पोती',
+    noneBuyer: 'या तारखांमध्ये खरेदीदार बिल नाही',
   },
 }
 
@@ -95,6 +125,7 @@ export default function BrokerReports({ lang, acc, onBack, onExpired }) {
   const [open, setOpen] = useState('')
 
   if (open === 'seller') return <SellerRegister T={T} acc={acc} onBack={() => setOpen('')} onExpired={onExpired} />
+  if (open === 'buyer') return <BuyerRegister T={T} acc={acc} onBack={() => setOpen('')} onExpired={onExpired} />
 
   return (
     <div className="bp-card">
@@ -113,6 +144,14 @@ export default function BrokerReports({ lang, acc, onBack, onExpired }) {
           <div className="bp-row-main">
             <div className="bp-row-who">{T.seller}</div>
             <div className="bp-muted bp-small">{T.sellerSub}</div>
+          </div>
+          <div className="bp-row-amt">›</div>
+        </button>
+        <button type="button" className="bp-row pb-farmer" onClick={() => setOpen('buyer')}>
+          <span className="pb-ico">🧾</span>
+          <div className="bp-row-main">
+            <div className="bp-row-who">{T.buyerReg}</div>
+            <div className="bp-muted bp-small">{T.buyerSub}</div>
           </div>
           <div className="bp-row-amt">›</div>
         </button>
@@ -238,6 +277,169 @@ function SellerRegister({ T, acc, onBack, onExpired }) {
                     </div>
                   </div>
                   <div className="bp-line-amt">{inr(Math.round(r.net))}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function BuyerRegister({ T, acc, onBack, onExpired }) {
+  const today = ymd(new Date())
+  const [from, setFrom] = useState(today)
+  const [to, setTo] = useState(today)
+  const [data, setData] = useState(null)
+  const [buyer, setBuyer] = useState('') // '' = all buyers
+  const [loading, setLoading] = useState(true)
+  const [msg, setMsg] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    setLoading(true)
+    setMsg('')
+    fetchBuyerRegister(acc.token, from, to)
+      .then((d) => {
+        if (!alive) return
+        if (!d?.ok) return setMsg(T.load)
+        setData(d)
+      })
+      .catch((e) => {
+        if (!alive) return
+        if (e?.message === 'SESSION_EXPIRED') onExpired()
+        else setMsg(T.load)
+      })
+      .finally(() => alive && setLoading(false))
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [acc.token, from, to])
+
+  const all = data ? buyerRows(data) : []
+  // buyers in these dates (for the dropdown), A → Z
+  const buyers = []
+  for (const r of all) {
+    const key = r.buyerId || r.buyer
+    if (!buyers.some((b) => b.key === key)) buyers.push({ key, name: r.buyer, phone: r.phone })
+  }
+  buyers.sort((a, b) => a.name.localeCompare(b.name))
+  const picked = buyers.find((b) => b.key === buyer) || null
+  const rows = picked ? all.filter((r) => (r.buyerId || r.buyer) === picked.key) : all
+  const s = (k) => rows.reduce((a, r) => a + r[k], 0)
+  const quick = (k) => {
+    setTo(today)
+    setFrom(back(k))
+  }
+
+  return (
+    <div className="bp-card fb">
+      <div className="bp-top">
+        <div>
+          <div className="bp-muted">{acc.name}</div>
+          <h1 className="bp-name">🧾 {T.buyerReg}</h1>
+        </div>
+        <button type="button" className="bp-btn bp-btn-outline" onClick={onBack}>
+          {T.backList}
+        </button>
+      </div>
+
+      <div className="tb-dates ex-two">
+        <label>
+          <span>{T.from}</span>
+          <input type="date" className="bp-input" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+        </label>
+        <label>
+          <span>{T.to}</span>
+          <input type="date" className="bp-input" value={to} min={from} max={today} onChange={(e) => e.target.value && setTo(e.target.value)} />
+        </label>
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
+        {[
+          [0, T.today],
+          [6, T.d7],
+          [29, T.d30],
+        ].map(([k, label]) => (
+          <button key={k} type="button" className="bp-btn bp-btn-outline" style={{ padding: '6px 14px' }} onClick={() => quick(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {buyers.length > 0 && (
+        <select className="bp-input" style={{ width: '100%', margin: '4px 0 8px' }} value={picked ? picked.key : ''} onChange={(e) => setBuyer(e.target.value)}>
+          <option value="">{T.allBuyers}</option>
+          {buyers.map((b) => (
+            <option key={b.key} value={b.key}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+      )}
+
+      {picked && (
+        <div className="bp-line" style={{ marginBottom: 8 }}>
+          <div style={{ minWidth: 0 }}>
+            <b>{picked.name}</b>
+            {picked.phone && <div className="bp-muted bp-small">📞 {picked.phone}</div>}
+          </div>
+          <div className="bp-line-amt">{inr(Math.round(s('total')))}</div>
+        </div>
+      )}
+
+      {msg && <div className="bp-error">{msg}</div>}
+
+      {loading ? (
+        <div className="bp-empty">{T.wait}</div>
+      ) : rows.length === 0 ? (
+        <div className="bp-empty">{T.noneBuyer}</div>
+      ) : (
+        <>
+          <div className="fb-total" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', textAlign: 'center' }}>
+            {[
+              [T.bills, rows.length],
+              [T.qtl, s('qtl').toFixed(2)],
+              [T.amount, inr(Math.round(s('amount')))],
+              [T.total, inr(Math.round(s('total')))],
+            ].map(([label, v]) => (
+              <div key={label} style={{ display: 'grid', gap: 2 }}>
+                <span className="bp-muted bp-small">{label}</span>
+                <b>{v}</b>
+              </div>
+            ))}
+          </div>
+
+          <div className="fb-actions pb-one" style={{ margin: '12px 0' }}>
+            <button
+              type="button"
+              className="bp-btn"
+              onClick={() => printBuyerRegister({ firm: data.firm, from, to, rows, onlyBuyer: picked ? picked.name : '' }) || alert(T.popup)}
+            >
+              🖨 {T.pdf}
+            </button>
+          </div>
+
+          <div className="bp-list">
+            {rows.map((r, i) => (
+              <div key={r.id}>
+                {(i === 0 || rows[i - 1].date !== r.date) && <div className="fb-ded-title">{dmy(r.date)}</div>}
+                <div className="bp-line">
+                  <div style={{ minWidth: 0 }}>
+                    <b>
+                      <span className="bp-tag" style={{ marginRight: 6 }}>
+                        {r.billNo}
+                      </span>
+                      {r.buyer}
+                    </b>
+                    <div className="bp-muted bp-small">
+                      {r.crops} · {r.bags} {T.bags} · {r.qtl.toFixed(2)} qtl · {T.amount} {inr(Math.round(r.amount))} · {T.brokerage}{' '}
+                      {inr(Math.round(r.brokerage))}
+                      {r.tds > 0.004 ? ` · ${T.tds} ${inr(Math.round(r.tds))}` : ''}
+                    </div>
+                  </div>
+                  <div className="bp-line-amt">{inr(Math.round(r.total))}</div>
                 </div>
               </div>
             ))}
